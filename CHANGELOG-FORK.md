@@ -5,6 +5,23 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.9.1 — 2026-11-29
+
+- Builds left running outside Nyxian (Export .ipa, Run) paused, crawled or
+  failed, while staying in Nyxian the same project built fast. Three causes:
+  - SideStore re-signs Nyxian as `<id>.<TEAMID>`, so the background task's
+    exact Info.plist entry no longer matched and none was asked for: iOS froze
+    Nyxian about 30 s after you left. Info.plist also allows `<id>.*` and the
+    build adds `<id>.<TEAMID>.build` (secret APPLE_TEAM_ID); the task is
+    queued instead of dropped when iOS cannot start it at once.
+  - iOS suspends the compile daemon (compilerd) while Nyxian is in the
+    background: its jobs waited until you came back, or failed with
+    "Couldn't keep connection with remote compilation service instance.".
+    In the background the jobs now run inside Nyxian, and a job the daemon
+    loses is run again inside Nyxian instead of failing the build.
+  - The build ran at background QoS (the lowest; iOS throttles its CPU and
+    disk outside the app): now user-initiated.
+
 ## 2.9.0 — 2026-11-28
 
 - Build progress outside Nyxian, for Run, Export (.ipa) and Build:

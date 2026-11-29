@@ -146,6 +146,8 @@
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>$(PRODUCT_BUNDLE_IDENTIFIER).build</string>
+		<!-- fork 2.9.1: SideStore re-signs as <id>.<TEAMID>: the build task is <id>.<TEAMID>.build -->
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).*</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>

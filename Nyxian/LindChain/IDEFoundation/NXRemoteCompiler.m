@@ -20,6 +20,15 @@
  See LICENSE for the full license terms.
 */
 
+/*
+ Fork doctoralvarez/Nyxian — version 1.0.0
+ Changelog:
+  - 1.0.0 (2026-11-29): with Nyxian in the background a job waits at most
+    5 s for the compile daemon (iOS suspends it there), then it fails with the
+    usual "Couldn't keep connection…" message and the builder runs it inside
+    Nyxian instead (NXBuilder+MDKPhaseRunner 1.3.0).
+*/
+
 #import <LindChain/IDEFoundation/NXRemoteCompiler.h>
 #import <LindChain/ProcEnvironment/PELaunchServiceManager.h>
 #import <Nyxian-Swift.h>
@@ -76,6 +85,11 @@
 {
     return !NXApplicationState.extensionLessMode;
 }
+
+/* fork 1.0.0 */
+static _Atomic BOOL gForkHostInBackground = NO;
++ (void)setHostInBackground:(BOOL)inBackground { gForkHostInBackground = inBackground; }
++ (BOOL)hostInBackground { return gForkHostInBackground; }
 
 + (instancetype)newRemoteCompiler
 {
@@ -196,7 +210,19 @@
         }];
     }
     
-    dispatch_semaphore_wait(sema, DISPATCH_TIME_FOREVER);
+    /* fork 1.0.0: iOS suspends the compile daemon while Nyxian is in the background, and a job
+       sent to it then waited until you came back (the build "paused", or the connection broke).
+       In the background a job waits at most 5 s; then it is given up here and the builder runs
+       it inside Nyxian, which the background task keeps running. */
+    int waited = 0;
+    while(dispatch_semaphore_wait(sema, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC)) != 0)
+    {
+        if(gForkHostInBackground && ++waited >= 5)
+        {
+            failed = YES;
+            break;
+        }
+    }
     if(failed)
     {
         if(mainSource)

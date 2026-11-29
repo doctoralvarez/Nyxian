@@ -21,8 +21,15 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.19.0
+ Fork doctoralvarez/Nyxian — version 1.20.0
  Changelog:
+  - 1.20.0 (2026-11-29): builds left running outside Nyxian (Export .ipa,
+    Run): the background task is asked for again on a SideStore copy (its
+    bundle ID has your Team ID, so the exact Info.plist entry did not match
+    and the build froze about 30 s after you left), it is queued instead of
+    dropped when iOS cannot start it at once, and while Nyxian is in the
+    background the compile jobs run inside Nyxian (iOS suspends the compile
+    daemon: jobs paused, or failed with "Couldn't keep connection…").
   - 1.19.0 (2026-11-28): every Run, Export and Build tells ForkBuildLive its
     stage (preparing, compiling, building widgets, signing / installing,
     creating the .ipa) and progress, for the build Live Activity (Dynamic
@@ -1351,13 +1358,20 @@ extension NXBuilder {
     private static var registered = false
     private static var leftDuringBuild = false
     private static var observer: NSObjectProtocol?
+    private static var foregroundObserver: NSObjectProtocol?
 
-    /// "<bundle id>.build", when Info.plist allows it (a re-signed copy with another id does not)
+    /// "<bundle id>.build", when Info.plist allows it. 1.20: SideStore re-signs Nyxian as
+    /// <id>.<TEAMID>, so the exact entry no longer matched and no background task was asked for
+    /// (the build froze ~30 s after you left); a wildcard entry ("<id>.*") or the one the
+    /// build adds with your Team ID allows it now.
     private static var identifier: String? {
         guard let bundle = Bundle.main.bundleIdentifier,
               let allowed = Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String] else { return nil }
         let id = bundle + ".build"
-        return allowed.contains(id) ? id : nil
+        let ok = allowed.contains { entry in
+            entry == id || (entry.hasSuffix(".*") && id.hasPrefix(String(entry.dropLast(1))))
+        }
+        return ok ? id : nil
     }
 
     @objc static func registerAtLaunch() {
@@ -1380,6 +1394,11 @@ extension NXBuilder {
         }
         observer = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
             if NXBuilder.builds { leftDuringBuild = true }
+            /* 1.20: iOS suspends the compile daemon in the background: jobs run inside Nyxian meanwhile */
+            NXRemoteCompiler.setHostInBackground(true)
+        }
+        foregroundObserver = NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in
+            NXRemoteCompiler.setHostInBackground(false)
         }
     }
 
@@ -1396,7 +1415,8 @@ extension NXBuilder {
         }
         if #available(iOS 26.0, *), registered, let id = identifier, continuedTask == nil {
             let request = BGContinuedProcessingTaskRequest(identifier: id, title: "Building \(name)", subtitle: "Nyxian · 0 %")
-            request.strategy = .fail
+            /* 1.20: queued, not failed, when iOS cannot start it at once (it starts within moments) */
+            request.strategy = .queue
             do { try BGTaskScheduler.shared.submit(request) } catch {
                 NSLog("[fork] background build: %@", "\(error)")
             }

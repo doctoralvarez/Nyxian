@@ -428,6 +428,8 @@ jobs:
       # and the two memory ones). Done here, not in the Makefile, so the LLVM cache key
       # (which hashes the Makefile) stays the same.
       - name: Add the memory entitlements to the IPA (fork)
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -e
           work="$RUNNER_TEMP/entitlements"
@@ -446,6 +448,14 @@ jobs:
             ldid -S"$ents" "$work/$bin"
             echo "== $bin"; ldid -e "$work/$bin"
           done
+          # fork 2.9.1: the background build task of a SideStore copy (<id>.<TEAMID>.build), listed exactly
+          if [ -n "$TEAM_ID" ]; then
+            unzip -q -o Nyxian.ipa Payload/Nyxian.app/Info.plist -d "$work"
+            plist="$work/Payload/Nyxian.app/Info.plist"
+            bid=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$plist")
+            /usr/libexec/PlistBuddy -c "Add :BGTaskSchedulerPermittedIdentifiers:0 string $bid.$TEAM_ID.build" "$plist" || true
+            bins="$bins Payload/Nyxian.app/Info.plist"
+          fi
           ipa="$PWD/Nyxian.ipa"
           (cd "$work" && zip -q "$ipa" $bins)
 

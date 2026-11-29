@@ -21,8 +21,13 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.2.0
+ Fork doctoralvarez/Nyxian — version 1.3.0
  Changelog:
+  - 1.3.0 (2026-11-29): builds left running outside Nyxian: while Nyxian is in
+    the background a job runs inside Nyxian (iOS suspends the compile daemon,
+    and jobs sent to it paused or failed with "Couldn't keep connection with
+    remote compilation service instance."); a job the daemon loses is run
+    again inside Nyxian instead of failing the build.
   - 1.2.0 (2026-11-17): every job is timed for Build Times.
   - 1.1.0 (2026-11-16): no more silent "Failed to run project.": errors
     without a file ("could not build module", "unable to open output file",
@@ -47,9 +52,22 @@ extension NXBuilder: MDKPhaseRunnerDelegate {
         defer { ForkBuildTimer.current?.job(ForkBuildTimer.kind(of: job), start: jobStart, end: CFAbsoluteTimeGetCurrent()) }
         let ok: Bool
         if self.useRemoteServiceIfAvailable,
-            let remoteCompiler = self.remoteCompiler {
-            ok = remoteCompiler.execute(job, with: &localDiags, withMainSource: &localSource)
+            let remoteCompiler = self.remoteCompiler,
+            !NXRemoteCompiler.hostInBackground() {
+            let remoteOK = remoteCompiler.execute(job, with: &localDiags, withMainSource: &localSource)
+            /* fork 1.3.0: the daemon was lost (suspended in the background, or ended): run it here */
+            let lost = !remoteOK && ((localDiags as? [MDKDiagnostic]) ?? []).contains {
+                $0.type == .internal && ($0.message.contains("remote compilation") )
+            }
+            if lost {
+                localDiags = nil
+                localSource = nil
+                ok = job.execute(withOutDiagnostics: &localDiags, withOutMainSource: &localSource)
+            } else {
+                ok = remoteOK
+            }
         } else {
+            /* fork 1.3.0: also while Nyxian is in the background (the background task keeps this process running) */
             ok = job.execute(withOutDiagnostics: &localDiags, withOutMainSource: &localSource)
         }
 

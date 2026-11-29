@@ -50,6 +50,9 @@
 
 + (BOOL)isAvailable;
 + (instancetype)newRemoteCompiler;
+/* fork: Nyxian is in the background during a build (iOS suspends the compile daemon there) */
++ (void)setHostInBackground:(BOOL)inBackground;
++ (BOOL)hostInBackground;
 
 - (BOOL)executeJob:(MDKJob*)job withDiagnostics:(NSArray<MDKDiagnostic*>**)diagnostics withMainSource:(NSString**)mainSource;
 - (BOOL)setupDependencyScannerWithArguments:(NSArray<NSString*>*)arguments;

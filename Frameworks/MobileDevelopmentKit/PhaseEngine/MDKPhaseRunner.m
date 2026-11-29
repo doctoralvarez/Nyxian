@@ -22,6 +22,14 @@
  * SOFTWARE.
  */
 
+/*
+ Fork doctoralvarez/Nyxian — version 1.0.0
+ Changelog:
+  - 1.0.0 (2026-11-29): builds run at user-initiated QoS instead of background
+    (the compile threads inherit it): with background QoS iOS throttled CPU
+    and disk, so a build left running outside Nyxian crawled.
+*/
+
 #import <MobileDevelopmentKit/MDKPhaseRunner.h>
 #import <MobileDevelopmentKit/MDKThreadPoolGroup.h>
 #import <CoreCompiler/CCUtils.h>
@@ -215,7 +223,9 @@ fallback_no_multithreading:
 - (void)runPhasesWithCompletion:(void (^ _Nonnull)(BOOL success, BOOL terminated))completion
 {
     __weak typeof(self) weakSelf = self;
-    dispatch_queue_t backgroundQueue = dispatch_get_global_queue(QOS_CLASS_BACKGROUND, 0);
+    /* fork 1.0.0: user-initiated, not background: the compile threads inherit it, and iOS throttles
+       background QoS hard (CPU and disk), above all once you leave Nyxian during a build */
+    dispatch_queue_t backgroundQueue = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
     dispatch_async(backgroundQueue, ^{
         if(completion == nil)
         {
