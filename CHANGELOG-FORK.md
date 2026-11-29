@@ -5,6 +5,21 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.10.2 — 2026-11-29
+
+- **Linker fix**: projects with many files (more than 64 linker arguments,
+  e.g. EZStats with 27 Swift files) failed with `ld64.lld: error: unknown
+  argument '-enable-linkonceodr-outlining'` and `must specify -arch`, even
+  though every Swift file compiled. CoreCompiler added `ld64.lld` to the
+  argument storage after taking the pointers to the arguments; when the
+  storage grew, the short arguments (`-mllvm`, `-arch`, `arm64`, ...) were
+  left pointing to freed memory. `ld64.lld` now goes in first and the
+  pointers are taken last (CCLinker.cpp 1.0.0).
+- Protections in the linker: an LLVM option without its `-mllvm` gets one,
+  `-arch arm64` is added if missing, and a failed link shows in Issues how
+  many arguments it received (and the full command when one was not
+  understood).
+
 ## 2.10.1 — 2026-11-29
 
 - Build widget: when a build or .ipa failed (or ended any way), the small
