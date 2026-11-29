@@ -26,6 +26,9 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
     in build.yml). Before, only Nyxian and LiveProcess got entitlements and
     without the group, so SideStore would not register it and the widget
     would see no builds.
+  - ForkBuildLive.swift and ForkBuildShared.swift registered in the project
+    (Nyxian target, kept out of SuperSlot), like the other fork files: the
+    first 2.9.0 build failed with "cannot find 'ForkBuildLive' in scope".
 
 ## 2.8.9 — 2026-11-26
 
