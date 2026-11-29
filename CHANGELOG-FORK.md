@@ -5,6 +5,13 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.10.1 — 2026-11-29
+
+- Build widget: when a build or .ipa failed (or ended any way), the small
+  widget kept a clock counting up. It now shows the time it ended
+  ("Ended 3:21"), and a build with a result always counts as ended, so no
+  timer keeps running.
+
 ## 2.10.0 — 2026-11-29
 
 - Up to **3 .ipa exports at once** from the projects list (hold a project ›

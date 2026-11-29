@@ -1,6 +1,9 @@
 /*
- Fork doctoralvarez/Nyxian — version 1.1.0
+ Fork doctoralvarez/Nyxian — version 1.1.1
  Changelog:
+  - 1.1.1 (2026-11-29): after a build ends (failed, cancelled or done) no clock keeps
+    running: the small widget shows the time it ended ("Ended 3:21")
+    instead of a counter that kept going up.
   - 1.1.0 (2026-11-29): several builds at once (up to 3 .ipa exports): the medium
     widget lists the others under the bar, small and rectangular "+2".
   - 1.0.0 (2026-11-28): "Nyxian Build" widget. While a Run, Export (.ipa) or
@@ -118,7 +121,8 @@ struct NyxianBuildWidgetView: View {
                 Text("+\(others.count) more").font(.caption2.weight(.semibold)).foregroundColor(.purple)
             }
             if !s.running, let f = s.finished {
-                Text(f, style: .relative).font(.caption2).foregroundColor(.secondary).lineLimit(1)
+                /* 1.1.1: the time it ended, fixed (".relative" kept counting up after a failed build) */
+                (Text("Ended ") + Text(f, style: .time)).font(.caption2).foregroundColor(.secondary).lineLimit(1)
             }
         }
     }

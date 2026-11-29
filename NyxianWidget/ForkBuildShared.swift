@@ -1,6 +1,8 @@
 /*
- Fork doctoralvarez/Nyxian — version 1.1.0
+ Fork doctoralvarez/Nyxian — version 1.1.1
  Changelog:
+  - 1.1.1 (2026-11-29): a build with a result (failed, cancelled, ok) counts as
+    ended, so its timer stops even without an end time.
   - 1.1.0 (2026-11-29): several builds at once (up to 3 .ipa exported from
     the projects list): every build has an id, the state lists the others
     of the same batch (running, or just ended), and the Live Activity's
@@ -28,7 +30,8 @@ struct ForkBuildSnapshot: Codable, Hashable {
     var finished: Date? = nil
     var result: String? = nil           // ok | failed | cancelled (nil while it builds)
 
-    var running: Bool { finished == nil }
+    /* 1.1.1: a build with a result has ended, even if its end time was not saved: its clock stops */
+    var running: Bool { finished == nil && result == nil }
     var percent: Int { Int((min(max(progress, 0), 1) * 100).rounded(.down)) }
     var seconds: Int { Int((finished ?? Date()).timeIntervalSince(started).rounded()) }
 }
