@@ -1,6 +1,8 @@
 /*
- Fork doctoralvarez/Nyxian — version 1.0.0
+ Fork doctoralvarez/Nyxian — version 1.1.0
  Changelog:
+  - 1.1.0 (2026-11-29): NyxianBuildMiniRow: the other builds of a batch (several
+    .ipa exported at once), one line each under the first.
   - 1.0.0 (2026-11-28): the pieces both the widget and the Live Activity
     draw: the progress ring, the bar, the stage line and the colors.
 */
@@ -60,6 +62,29 @@ struct NyxianBuildBar: View {
             }
         }
         .frame(height: height)
+    }
+}
+
+/// 1.1: one more build of the batch, under the first: symbol, project, percentage or result, thin bar
+struct NyxianBuildMiniRow: View {
+    let snapshot: ForkBuildSnapshot
+    var light: Bool = false        // on the dark Live Activity background
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 5) {
+                Image(systemName: ForkBuildShared.stageSymbol(snapshot))
+                    .foregroundColor(NyxianBuildStyle.color(snapshot))
+                Text(snapshot.project).lineLimit(1)
+                    .foregroundColor(light ? .white : .primary)
+                Spacer(minLength: 4)
+                Text(snapshot.running ? "\(snapshot.percent)%" : ForkBuildShared.stageTitle(snapshot))
+                    .monospacedDigit()
+                    .foregroundColor(light ? .white.opacity(0.75) : .secondary)
+            }
+            .font(.caption.weight(.medium))
+            if snapshot.running { NyxianBuildBar(snapshot: snapshot, height: 3) }
+        }
     }
 }
 

@@ -1,6 +1,10 @@
 /*
- Fork doctoralvarez/Nyxian — version 1.0.0
+ Fork doctoralvarez/Nyxian — version 1.1.0
  Changelog:
+  - 1.1.0 (2026-11-29): several builds at once (up to 3 .ipa exported from
+    the projects list): every build has an id, the state lists the others
+    of the same batch (running, or just ended), and the Live Activity's
+    state carries the build it shows first and the others, as rows.
   - 1.0.0 (2026-11-28): what Nyxian shares with its build widget and its
     build Live Activity (Dynamic Island): the state of the build in progress
     (project, Run / Export .ipa / Build, stage, progress, start, result) and
@@ -14,7 +18,8 @@ import ActivityKit
 #endif
 
 /// One build as the widget and the Live Activity show it
-struct ForkBuildSnapshot: Codable, Equatable {
+struct ForkBuildSnapshot: Codable, Hashable {
+    var id: String? = nil               // 1.1: which build (several can run at once)
     var project: String = ""
     var kind: String = "run"            // run | export | build
     var stage: String = "prepare"       // prepare | compile | extensions | install | package | done
@@ -31,6 +36,7 @@ struct ForkBuildSnapshot: Codable, Equatable {
 struct ForkBuildState: Codable, Equatable {
     var current: ForkBuildSnapshot? = nil
     var history: [ForkBuildSnapshot] = []     // last builds, newest first (up to 5)
+    var others: [ForkBuildSnapshot]? = nil    // 1.1: the other builds running with `current` (or just ended)
 }
 
 enum ForkBuildShared {
@@ -131,14 +137,21 @@ struct ForkBuildActivityAttributes: ActivityAttributes {
         var progress: Double
         var finished: Date?
         var result: String?
+        /* 1.1: with several builds, the one shown first (it can change as they end) and the others */
+        var main: ForkBuildSnapshot? = nil
+        var others: [ForkBuildSnapshot]? = nil
     }
     var project: String
     var kind: String
     var started: Date
 
     func snapshot(_ c: ContentState) -> ForkBuildSnapshot {
+        if let m = c.main { return m }
         return ForkBuildSnapshot(project: project, kind: kind, stage: c.stage, progress: c.progress,
                                  started: started, finished: c.finished, result: c.result)
     }
+
+    /// 1.1: the other builds, as rows under the first one
+    func others(_ c: ContentState) -> [ForkBuildSnapshot] { c.others ?? [] }
 }
 #endif

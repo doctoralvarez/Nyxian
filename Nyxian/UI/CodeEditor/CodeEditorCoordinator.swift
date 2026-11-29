@@ -21,8 +21,10 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.5.0
+ Fork doctoralvarez/Nyxian — version 1.6.0
  Changelog:
+  - 1.6.0 (2026-11-29): no live checking while .ipa exports build from the projects
+    list (ForkParallelExport): it would take memory and cores from them.
   - 1.5.0 (2026-11-17): Settings › Customization › Live Issues off: no
     check while typing. The text is read on the main thread (it was read
     from a background thread). A Swift file with #Preview is checked with
@@ -125,6 +127,12 @@ class CodeEditorCoordinator: NSObject, TextViewDelegate {
         }
         /* fork: Live Issues off: the compiler does not check while typing */
         if !(UserDefaults.standard.object(forKey: "fork.liveIssues") as? Bool ?? true) {
+            self.diag = []
+            self.updateDiag()
+            return
+        }
+        /* fork 1.6: paused while .ipa exports build from the projects list (memory and cores) */
+        if ForkParallelExport.isActive {
             self.diag = []
             self.updateDiag()
             return

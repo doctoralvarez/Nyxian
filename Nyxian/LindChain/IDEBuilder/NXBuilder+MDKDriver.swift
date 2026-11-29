@@ -21,8 +21,10 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 2.3.0
+ Fork doctoralvarez/Nyxian — version 2.4.0
  Changelog:
+  - 2.4.0 (2026-11-29): the "what was compiled" lists are kept per project,
+    so several builds at once (parallel .ipa exports) do not mix them.
   - 2.3.0 (2026-11-16): only the Swift files that changed are compiled again
     (ForkIncrementalSwift). A file whose change is only inside function,
     initializer or computed-property bodies (var body { ... } of a view, ...)
@@ -424,15 +426,23 @@ extension NXBuilder {
 
     // MARK: the sources (and interfaces) of the last good compile
 
+    /* fork 2.4.0: one entry per project (several builds can run at once), by its manifest's path */
+    private struct Pending {
+        var jobs = 0
+        var failed = false
+        var sources: Set<String> = []
+        var interfaces: [String: String] = [:]
+        var interfacesURL: URL?
+    }
     private static var lock = os_unfair_lock()
-    private static var pendingJobs = 0
-    private static var pendingFailed = false
-    private static var pendingSources: Set<String> = []
-    private static var pendingInterfaces: [String: String] = [:]
-    private static var pendingManifest: URL?
-    private static var pendingInterfacesURL: URL?
-    /// the last plan compiled only the files that changed
-    private(set) static var lastPlanPartial = false
+    private static var pending: [String: Pending] = [:]
+    private static var partialPlans: [String: Bool] = [:]
+
+    /// the last plan of this project (its manifest) compiled only the files that changed
+    static func planPartial(_ manifestURL: URL) -> Bool {
+        os_unfair_lock_lock(&lock); defer { os_unfair_lock_unlock(&lock) }
+        return partialPlans[manifestURL.path] ?? false
+    }
 
     static func beginSwiftCompile(jobs: [MDKJob], allJobs: [MDKJob], manifestURL: URL, interfacesURL: URL, partial: Bool) {
         let swiftJobs = jobs.filter { $0.type == .swiftCompiler }
@@ -441,34 +451,31 @@ extension NXBuilder {
         /* the interfaces as they are now: what the next build compares with */
         let interfaces = swiftJobs.isEmpty ? [:] : ForkIncrementalSwift.interfaceHashes(of: sources)
         os_unfair_lock_lock(&lock)
-        lastPlanPartial = partial
-        pendingJobs = swiftJobs.count
-        pendingFailed = false
-        pendingSources = sources
-        pendingInterfaces = interfaces
-        pendingManifest = swiftJobs.isEmpty ? nil : manifestURL
-        pendingInterfacesURL = swiftJobs.isEmpty ? nil : interfacesURL
+        partialPlans[manifestURL.path] = partial
+        if swiftJobs.isEmpty {
+            pending[manifestURL.path] = nil
+        } else {
+            pending[manifestURL.path] = Pending(jobs: swiftJobs.count, failed: false, sources: sources,
+                                                interfaces: interfaces, interfacesURL: interfacesURL)
+        }
         os_unfair_lock_unlock(&lock)
     }
 
-    /// Called for every finished Swift job; the last good one writes the lists
-    static func finishedSwiftJob(success: Bool) {
+    /// Called for every finished Swift job of the project whose manifest this is; the last good one writes the lists
+    static func finishedSwiftJob(success: Bool, manifestURL manifest: URL) {
         os_unfair_lock_lock(&lock)
-        guard let manifest = pendingManifest else {
+        guard var p = pending[manifest.path] else {
             os_unfair_lock_unlock(&lock)
             return
         }
-        if !success { pendingFailed = true }
-        pendingJobs -= 1
-        let done = pendingJobs <= 0
-        let write = done && !pendingFailed
-        let text = manifestText(pendingSources)
-        let interfaces = pendingInterfaces
-        let interfacesURL = pendingInterfacesURL
-        if done {
-            pendingManifest = nil
-            pendingInterfacesURL = nil
-        }
+        if !success { p.failed = true }
+        p.jobs -= 1
+        let done = p.jobs <= 0
+        let write = done && !p.failed
+        let text = manifestText(p.sources)
+        let interfaces = p.interfaces
+        let interfacesURL = p.interfacesURL
+        pending[manifest.path] = done ? nil : p
         os_unfair_lock_unlock(&lock)
         if write {
             try? text.write(to: manifest, atomically: true, encoding: .utf8)

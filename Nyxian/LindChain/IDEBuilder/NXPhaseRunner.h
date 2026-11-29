@@ -20,12 +20,23 @@
  See LICENSE for the full license terms.
 */
 
+/*
+ Fork doctoralvarez/Nyxian — version 1.0.0
+ Changelog:
+  - 1.0.0 (2026-11-29): forkProgress (this build's own progress) and
+    forkQuiet (leave the hammer button alone), for parallel .ipa exports.
+*/
+
 #ifndef NXPHASERUNNER_H
 #define NXPHASERUNNER_H
 
 #import <MobileDevelopmentKit/MobileDevelopmentKit.h>
 
 @interface NXPhaseRunner : MDKPhaseRunner
+/* fork 1.0.0: a parallel .ipa export: the hammer button (the window's build) is left alone */
+@property (atomic) BOOL forkQuiet;
+/* fork 1.0.0: 0…1, this build's own progress */
+@property (atomic, readonly) double forkProgress;
 @end
 
 #endif /* NXPHASERUNNER_H */

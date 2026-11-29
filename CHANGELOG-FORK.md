@@ -5,6 +5,25 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.10.0 — 2026-11-29
+
+- Up to **3 .ipa exports at once** from the projects list (hold a project ›
+  Export .ipa › Export, then the same with another project). Each one is a
+  row above the projects (name, stage, percentage, bar, Cancel); when it
+  ends, Share (the share sheet opens by itself when nothing else is on
+  screen) or Issues. A fourth waits in the queue, as does one whose project
+  or embedded widget another export is building. Inside a project, Export
+  is still the window's own build.
+- While those exports run, live checking of the code, the App Preview
+  (iPad) and live previews are paused (memory and cores go to the exports);
+  the builds share the cores (fewer threads each).
+- One Live Activity shows every export: the first on top and a line for
+  each other (lock screen and expanded Dynamic Island; compact "42% +2");
+  the Build widget lists them too (medium), "+2" in small / rectangular.
+- The background task stays while any build runs; each build gets its own
+  notification when you are away. Each build keeps its own Cancel, Build
+  Times and "what was compiled" lists (they were global).
+
 ## 2.9.1 — 2026-11-29
 
 - Builds left running outside Nyxian (Export .ipa, Run) paused, crawled or

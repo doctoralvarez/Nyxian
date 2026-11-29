@@ -21,8 +21,11 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.3.0
+ Fork doctoralvarez/Nyxian — version 1.4.0
  Changelog:
+  - 1.4.0 (2026-11-29): several builds at once (parallel .ipa exports): each
+    times its own jobs and keeps its own Swift lists, and the cores are
+    shared between the builds running (fewer threads each, less memory).
   - 1.3.0 (2026-11-29): builds left running outside Nyxian: while Nyxian is in
     the background a job runs inside Nyxian (iOS suspends the compile daemon,
     and jobs sent to it paused or failed with "Couldn't keep connection with
@@ -49,7 +52,7 @@ extension NXBuilder: MDKPhaseRunnerDelegate {
         var localSource: NSString?
         
         let jobStart = CFAbsoluteTimeGetCurrent()
-        defer { ForkBuildTimer.current?.job(ForkBuildTimer.kind(of: job), start: jobStart, end: CFAbsoluteTimeGetCurrent()) }
+        defer { self.forkTimer?.job(ForkBuildTimer.kind(of: job), start: jobStart, end: CFAbsoluteTimeGetCurrent()) }
         let ok: Bool
         if self.useRemoteServiceIfAvailable,
             let remoteCompiler = self.remoteCompiler,
@@ -84,7 +87,9 @@ extension NXBuilder: MDKPhaseRunnerDelegate {
     func runner(_ runner: MDKPhaseRunner,
                 multithreadingThreadCountFor phase: MDKPhase) -> CFIndex {
         /* fork: every core when there is more memory */
-        return CFIndex(ForkBuildSpeed.threads)
+        /* fork 1.4.0: shared between the builds running at once */
+        let builds = max(1, ForkParallelExport.runningCount + (NXBuilder.builds ? 1 : 0))
+        return CFIndex(max(1, ForkBuildSpeed.threads / builds))
     }
     
     func runner(_ runner: MDKPhaseRunner,
@@ -95,7 +100,7 @@ extension NXBuilder: MDKPhaseRunnerDelegate {
                 wasSuccessful success: Bool) {
         /* fork: the last good Swift job records the sources for the next skip */
         if job.type == .swiftCompiler {
-            ForkBuildSpeed.finishedSwiftJob(success: success)
+            ForkBuildSpeed.finishedSwiftJob(success: success, manifestURL: self.project.cacheURL.appendingPathComponent("fork-swift-sources.txt"))
             /* one pass: diagnostics come as "wmo"; clear what single files left before */
             if let mainSource = mainSource, !mainSource.hasSuffix(".swift") {
                 for source in ForkBuildSpeed.swiftJobFiles(job).sources {

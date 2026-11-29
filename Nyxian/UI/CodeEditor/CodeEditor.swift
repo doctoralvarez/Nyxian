@@ -21,8 +21,10 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.23.0
+ Fork doctoralvarez/Nyxian — version 1.24.0
  Changelog:
+  - 1.24.0 (2026-11-29): a live preview is not built again while .ipa exports build
+    from the projects list (ForkParallelExport).
   - 1.23.0 (2026-11-22): the copies made for previews also drop a widget's
     #Preview(as: .systemSmall) { … } timeline: { … } whole (its trailing
     timeline: block made the copy not compile).
@@ -3627,7 +3629,8 @@ extension CodeEditorViewController {
     /// After a save: the live preview of this file is built again.
     func forkRefreshLivePreview() {
         guard self.file.isSwift, let project = self.project, let path = self.file.fileURL?.path,
-              let name = CodeEditorViewController.forkLivePreviews[path], !NXBuilder.builds else { return }
+              let name = CodeEditorViewController.forkLivePreviews[path], !NXBuilder.builds,
+              !ForkParallelExport.isActive /* fork 1.24: paused while .ipa exports build */ else { return }
         let text = self.textView.text
         let previews = ForkSwiftUIPreview.previews(in: text)
         guard let preview = previews.first(where: { $0.name == name }) ?? previews.first else {

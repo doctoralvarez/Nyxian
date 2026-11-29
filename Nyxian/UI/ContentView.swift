@@ -21,8 +21,10 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.52.0
+ Fork doctoralvarez/Nyxian — version 1.53.0
  Changelog:
+  - 1.53.0 (2026-11-29): the .ipa exports started here (up to 3 at once) are rows
+    above the projects: stage, percentage, Cancel, then Share or the issues.
   - 1.52.0 (2026-11-23): projects list › hold a project › "Export .ipa": opens the
     same Export .ipa window as the box button inside the project (checks,
     version, extensions, Export), without opening the project first.
@@ -386,6 +388,8 @@ import Network
         super.viewDidLoad()
         
         self.tableView.register(ProjectTableCell.self, forCellReuseIdentifier: ProjectTableCell.reuseIdentifier)
+        /* fork 1.53: the .ipa exports running, as rows above the projects */
+        ForkParallelExportTray.install(in: self)
         self.tableView.register(UITableViewCell.self, forCellReuseIdentifier: "Cell")
         self.title = "Projects"
         /* fork: pull down to read the projects (and their icons) again */

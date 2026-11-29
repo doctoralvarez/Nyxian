@@ -21,8 +21,13 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.20.0
+ Fork doctoralvarez/Nyxian — version 1.21.0
  Changelog:
+  - 1.21.0 (2026-11-29): up to 3 .ipa exports at once (ForkParallelExport,
+    from the projects list): a build started for one has its own Cancel,
+    progress, Live Activity row and Build Times, leaves the hammer button
+    alone, and shares the cores with the others; the background task stays
+    while any build runs and each one gets its own notification.
   - 1.20.0 (2026-11-29): builds left running outside Nyxian (Export .ipa,
     Run): the background task is asked for again on a SideStore copy (its
     bundle ID has your Team ID, so the exact Info.plist entry did not match
@@ -151,7 +156,9 @@ final class NXBuilder: NSObject {
     private(set) var database: DebugDatabase
     
     private(set) var dependencyScanner: MDKDependencyScanner
-    private(set) var phaseRunner: NXPhaseRunner
+    private(set) var phaseRunner: NXPhaseRunner {
+        didSet { phaseRunner.forkQuiet = forkJob != nil }
+    }
     private(set) var remoteCompiler: NXRemoteCompiler? = nil
     
     private(set) var incrementalBuild: Bool = UserDefaults.standard.object(forKey: "LDEIncrementalBuild") as? Bool ?? true
@@ -159,6 +166,18 @@ final class NXBuilder: NSObject {
     private let argsString: String
     
     static var builds: Bool = false
+    /* fork 1.21: the parallel export this build is for (nil: the project window's build) */
+    var forkJob: ForkParallelExport.Job? = nil {
+        didSet { self.phaseRunner.forkQuiet = forkJob != nil }
+    }
+    /* fork 1.21: this build's times (several can run at once) */
+    var forkTimer: ForkBuildTimer? = nil
+    /* fork 1.21: Cancel of this build */
+    var forkCancelled: Bool { forkJob?.cancelled ?? NXBuilder.forkCancelRequested }
+    /* fork 1.21: its row in the Live Activity */
+    var forkLiveID: String? { forkJob != nil ? forkJob?.liveID : ForkBuildLive.editorID }
+    /* fork 1.21: the SDK checks are done by one build at a time */
+    static let forkSetupLock = NSLock()
     /* fork: Cancel during a build — the build stops before its next stage and nothing is installed or run */
     static var forkCancelRequested: Bool = false
     /* fork: the next failed build shows no issue list (it is retried at once) */
@@ -322,7 +341,7 @@ final class NXBuilder: NSObject {
         var ok = self.phaseRunner.runPhases()
         /* fork: compiled only the changed files and failed without an error in the
            code (e.g. the link): compile everything */
-        if !ok, !usedOnePass, ForkBuildSpeed.lastPlanPartial, !NXBuilder.forkCancelRequested, !self.forkHasSwiftErrors() {
+        if !ok, !usedOnePass, ForkBuildSpeed.planPartial(self.project.cacheURL.appendingPathComponent("fork-swift-sources.txt")), !self.forkCancelled, !self.forkHasSwiftErrors() {
             let engine = try NXPhaseEngine(project: self.project)
             engine.delegate = self
             if let runner = NXPhaseRunner(engine: engine) {
@@ -333,7 +352,7 @@ final class NXBuilder: NSObject {
             }
         }
         /* fork: One Pass failed without an error in the code: build file by file */
-        if !ok, usedOnePass, !NXBuilder.forkCancelRequested, !self.forkHasSwiftErrors() {
+        if !ok, usedOnePass, !self.forkCancelled, !self.forkHasSwiftErrors() {
             if ForkBuildSpeed.onePassMode == 0 {
                 UserDefaults.standard.set(true, forKey: ForkBuildSpeed.onePassFailedKey)
             }
@@ -352,7 +371,7 @@ final class NXBuilder: NSObject {
             }
         }
         /* fork: still failing with no error at all: once more from a clean state */
-        if !ok, !NXBuilder.forkCancelRequested, !self.forkHasAnyError() {
+        if !ok, !self.forkCancelled, !self.forkHasAnyError() {
             self.forkRemoveBuildProducts()
             ForkBuildSpeed.forcePerFile = true
             defer { ForkBuildSpeed.forcePerFile = false }
@@ -393,11 +412,13 @@ final class NXBuilder: NSObject {
     }
     
     func install(buildType: NXBuilder.BuildType, executablePathCallback: @escaping (String?) -> Void) throws {
+        /* fork 1.21: the hammer is the project window's build */
+        let quiet = self.forkJob != nil
         let spinnerStart = DispatchWorkItem { XCButton.startSpinning() }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: spinnerStart)
+        if !quiet { DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: spinnerStart) }
         defer {
             spinnerStart.cancel()
-            XCButton.stopSpinning()
+            if !quiet { XCButton.stopSpinning() }
         }
         
         if buildType == .run {
@@ -522,7 +543,7 @@ final class NXBuilder: NSObject {
                         self.database.addMessage(message: note, severity: note.hasPrefix("App icon: not") ? .warning : .note)
                     }
                     /* fork 1.15: its widget extensions, in PlugIns */
-                    if !ForkEmbeddedExtensions.names(in: self.project).isEmpty { ForkBuildLive.stage("extensions") }
+                    if !ForkEmbeddedExtensions.names(in: self.project).isEmpty { ForkBuildLive.stage("extensions", id: self.forkLiveID) }
                     try self.forkEmbedExtensions()
                     /* fork 1.17: the index of its App Intents, as Xcode writes it */
                     for note in ForkAppIntentsMetadata.write(project: self.project, bundleURL: self.project.bundleURL) {
@@ -531,7 +552,7 @@ final class NXBuilder: NSObject {
                     /* fork 1.15.1: the keys Xcode writes */
                     ForkEmbeddedExtensions.addStandardKeys(infoURL: self.project.bundleURL.appendingPathComponent("Info.plist"),
                                                           machO: self.project.machoURL, packageType: "APPL")
-                    ForkBuildLive.stage("package")      /* fork 1.19 */
+                    ForkBuildLive.stage("package", id: self.forkLiveID)      /* fork 1.19 */
                     try self.package()
                 } else if self.project.projectConfig.signMachOWithNyxianEntitlements {
                     trust_nxt2_sign(self.project.machoURL.path, project.entitlementsConfig.dictionary as CFDictionary, false, nil)
@@ -555,11 +576,15 @@ final class NXBuilder: NSObject {
     
     static func buildProject(withProject project: NXProject,
                              buildType: NXBuilder.BuildType,
+                             job: ForkParallelExport.Job? = nil,
                              completion: @escaping (Bool,String?) -> Void) {
         project.projectConfig.reloadData()
-        NXBuilder.forkCancelRequested = false
-        
-        XCButton.resetProgress()
+        /* fork 1.21: a parallel export leaves the window's build (and its hammer) alone */
+        let quiet = job != nil
+        if !quiet {
+            NXBuilder.forkCancelRequested = false
+            XCButton.resetProgress()
+        }
         
         var execPath: String?
         
@@ -567,7 +592,9 @@ final class NXBuilder: NSObject {
             autoreleasepool {
                 NXBootstrap.shared().waitTillDone()
                 /* fork: @State as SwiftUI's property wrapper, also after the SDK was unpacked again */
+                NXBuilder.forkSetupLock.lock()
                 ForkSDKPatches.ensure()
+                NXBuilder.forkSetupLock.unlock()
                 
                 var result: Bool = true
                 guard let builder: NXBuilder = NXBuilder(
@@ -576,12 +603,15 @@ final class NXBuilder: NSObject {
                     completion(false,nil)
                     return
                 }
+                builder.forkJob = job
+                job?.builder = builder
                 
                 /* fork: nothing changed since the installed run: open it again at once */
                 let runStamp: String? = (buildType == .run && project.projectConfig.schemeKind == .app && builder.incrementalBuild && !builder.projectDirty)
                     ? ForkRunStamp.compute(project: project, args: builder.argsString) : nil
                 let timer = ForkBuildTimer(useDaemon: builder.useRemoteServiceIfAvailable && builder.remoteCompiler != nil)
-                ForkBuildTimer.current = timer
+                builder.forkTimer = timer
+                if !quiet { ForkBuildTimer.current = timer }
                 if let runStamp, ForkRunStamp.saved(project) == runStamp,
                    let bundleID = project.projectConfig.bundleid,
                    LDEApplicationWorkspace.shared().applicationInstalled(withBundleID: bundleID) {
@@ -598,16 +628,16 @@ final class NXBuilder: NSObject {
                 
                 var resetNeeded: Bool = false
                 func progressStage(systemName: String? = nil, increment: Double? = nil, handler: () throws -> Void) throws {
-                    if NXBuilder.forkCancelRequested { throw CancellationError() }
+                    if builder.forkCancelled { throw CancellationError() }
                     let doReset: Bool = (increment == nil)
                     if doReset, resetNeeded {
-                        XCButton.resetProgress()
+                        if !quiet { XCButton.resetProgress() }
                         resetNeeded = false
                     }
-                    if let systemName = systemName { XCButton.switchImage(withSystemName: systemName, animated: true) }
+                    if let systemName = systemName, !quiet { XCButton.switchImage(withSystemName: systemName, animated: true) }
                     try handler()
                     if !doReset, let increment = increment {
-                        XCButton.incrementProgress(withValue: increment)
+                        if !quiet { XCButton.incrementProgress(withValue: increment) }
                         resetNeeded = true
                     }
                 }
@@ -620,16 +650,16 @@ final class NXBuilder: NSObject {
                     // prepare
                     /* fork: every stage is timed (Build Times) */
                     var flow: [(String?,Double?,() throws -> Void)] = [
-                        (nil,nil,timer.timed(.prepare) { ForkBuildLive.stage("prepare"); try builder.headsup(buildType: buildType) }),
+                        (nil,nil,timer.timed(.prepare) { ForkBuildLive.stage("prepare", id: builder.forkLiveID); try builder.headsup(buildType: buildType) }),
                         (nil,nil,timer.timed(.prepare) { try builder.clean() }),
                         (nil,nil,timer.timed(.prepare) { try builder.prepare() }),
                         /* fork 1.19: stage for the Live Activity and the widget */
-                        (nil,nil,timer.timed(.build) { ForkBuildLive.stage("compile"); try builder.build() })
+                        (nil,nil,timer.timed(.build) { ForkBuildLive.stage("compile", id: builder.forkLiveID); try builder.build() })
                     ];
                     
                     /* fork: a plain build stops after compiling and linking */
                     if buildType != .build {
-                        flow.append(("arrow.down.app.fill",nil,timer.timed(.install) { ForkBuildLive.stage("install"); try builder.install(buildType: buildType, executablePathCallback: { path in
+                        flow.append(("arrow.down.app.fill",nil,timer.timed(.install) { ForkBuildLive.stage("install", id: builder.forkLiveID); try builder.install(buildType: buildType, executablePathCallback: { path in
                             execPath = path
                         }) }))
                     }
@@ -644,11 +674,11 @@ final class NXBuilder: NSObject {
                     result = false
                     builder.database.addMessage(message: error.localizedDescription, severity: .error)
                 }
-                if NXBuilder.forkCancelRequested { result = false }
+                if builder.forkCancelled { result = false }
                 /* fork: what is installed now, for the next Run */
                 if result, buildType == .run, let runStamp { ForkRunStamp.save(project, runStamp) }
                 timer.report(into: builder.database, project: project, succeeded: result)
-                ForkBuildTimer.current = nil
+                if !quiet { ForkBuildTimer.current = nil }
                 builder.database.saveDatabase(toPath: project.cacheURL.appendingPathComponent("debug.json").path)
                 
                 completion(result, execPath)
@@ -669,10 +699,11 @@ func buildProjectWithArgumentUI(targetViewController: UIViewController,
         let barButton: UIBarButtonItem = UIBarButtonItem(customView: XCButton.shared())
         
         NXBuilder.builds = true
-        /* fork: it goes on if you leave Nyxian */
-        ForkBackgroundBuild.begin(name: project.projectConfig.displayName ?? "project")
         /* fork 1.19: Live Activity (Dynamic Island) and the Nyxian Build widget */
-        ForkBuildLive.begin(project: project.projectConfig.displayName ?? "project", buildType: buildType)
+        let liveID = ForkBuildLive.begin(project: project.projectConfig.displayName ?? "project", buildType: buildType)
+        ForkBuildLive.editorID = liveID
+        /* fork: it goes on if you leave Nyxian */
+        ForkBackgroundBuild.begin(id: liveID, name: project.projectConfig.displayName ?? "project", kind: buildType == .export ? "export" : "run")
         /* fork: the percentage, left of the hammer (the first item is the rightmost) */
         XCButton.resetProgress()
         let percentItem = UIBarButtonItem(customView: XCButton.percentView())
@@ -713,8 +744,9 @@ func buildProjectWithArgumentUI(targetViewController: UIViewController,
                     restoreUI()
                     
                     NXBuilder.builds = false
-                    ForkBackgroundBuild.finish(result: result, cancelled: cancelled)
-                    ForkBuildLive.finish(result: result, cancelled: cancelled)      /* fork 1.19 */
+                    ForkBackgroundBuild.finish(id: liveID, result: result, cancelled: cancelled)
+                    ForkBuildLive.finish(id: liveID, result: result, cancelled: cancelled)      /* fork 1.19 */
+                    if ForkBuildLive.editorID == liveID { ForkBuildLive.editorID = nil }
                     
                     if cancelled {
                         NXAlertDiagnosticPresenter.notifyUser(with: .note, withMessage: "Build cancelled", withDelay: 0.0)
@@ -899,10 +931,13 @@ extension NXBuilder {
 
         for ext in extensions {
             let name = ext.projectConfig.displayName ?? ForkEmbeddedExtensions.suffix(of: ext)
-            if NXBuilder.forkCancelRequested { throw CancellationError() }
+            if self.forkCancelled { throw CancellationError() }
             guard let builder = NXBuilder(project: ext) else {
                 throw NSError(domain: "com.cr4zy.nyxian.builder.export", code: 1, userInfo: [NSLocalizedDescriptionKey: "The extension \"\(name)\" could not be prepared for building"])
             }
+            /* fork 1.21: the same Cancel, times and quiet hammer as its app */
+            builder.forkJob = self.forkJob
+            builder.forkTimer = self.forkTimer
             do {
                 try builder.headsup(buildType: .export)
                 try builder.clean()
@@ -1354,7 +1389,9 @@ extension NXBuilder {
     private static var uikitTask: UIBackgroundTaskIdentifier = .invalid
     private static var continuedTask: AnyObject?
     private static var timer: Timer?
-    private static var name = ""
+    /* fork 1.21: every build running now (several .ipa can be exported at once): id -> (name, kind) */
+    private static var active: [String: (name: String, kind: String)] = [:]
+    private static var order: [String] = []
     private static var registered = false
     private static var leftDuringBuild = false
     private static var observer: NSObjectProtocol?
@@ -1374,26 +1411,34 @@ extension NXBuilder {
         return ok ? id : nil
     }
 
+    /// "Building PubMed" / "Building 3 apps"
+    private static var title: String {
+        if active.count == 1, let id = order.first, let one = active[id] {
+            return (one.kind == "export" ? "Exporting " : "Building ") + one.name
+        }
+        return "Building \(active.count) apps"
+    }
+
     @objc static func registerAtLaunch() {
         guard !registered, let id = identifier else { return }
         if #available(iOS 26.0, *) {
             registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: .main) { task in
-                guard let task = task as? BGContinuedProcessingTask, NXBuilder.builds else {
+                guard let task = task as? BGContinuedProcessingTask, !active.isEmpty else {
                     task.setTaskCompleted(success: true)
                     return
                 }
                 continuedTask = task
                 task.progress.totalUnitCount = 100
-                task.progress.completedUnitCount = Int64(XCButton.forkProgress() * 100)
+                task.progress.completedUnitCount = Int64(ForkBuildLive.overallProgress * 100)
                 task.expirationHandler = {
-                    /* iOS ends it: Nyxian is suspended; the build goes on when you come back */
+                    /* iOS ends it: Nyxian is suspended; the builds go on when you come back */
                     if continuedTask === task { continuedTask = nil }
                     task.setTaskCompleted(success: false)
                 }
             }
         }
         observer = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
-            if NXBuilder.builds { leftDuringBuild = true }
+            if !active.isEmpty { leftDuringBuild = true }
             /* 1.20: iOS suspends the compile daemon in the background: jobs run inside Nyxian meanwhile */
             NXRemoteCompiler.setHostInBackground(true)
         }
@@ -1402,60 +1447,76 @@ extension NXBuilder {
         }
     }
 
-    static func begin(name: String) {
-        self.name = name
-        leftDuringBuild = UIApplication.shared.applicationState != .active
+    /// A build starts (main thread); `kind` is run or export
+    static func begin(id: String, name: String, kind: String) {
+        let first = active.isEmpty
+        active[id] = (name, kind)
+        order.append(id)
+        if first { leftDuringBuild = UIApplication.shared.applicationState != .active }
         if uikitTask == .invalid {
             uikitTask = UIApplication.shared.beginBackgroundTask(withName: "Nyxian build") { endUIKitTask() }
         }
-        UNUserNotificationCenter.current().getNotificationSettings { settings in
-            if settings.authorizationStatus == .notDetermined {
-                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        if first {
+            UNUserNotificationCenter.current().getNotificationSettings { settings in
+                if settings.authorizationStatus == .notDetermined {
+                    UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+                }
             }
         }
-        if #available(iOS 26.0, *), registered, let id = identifier, continuedTask == nil {
-            let request = BGContinuedProcessingTaskRequest(identifier: id, title: "Building \(name)", subtitle: "Nyxian · 0 %")
+        if #available(iOS 26.0, *), registered, let tid = identifier, continuedTask == nil, first {
+            let request = BGContinuedProcessingTaskRequest(identifier: tid, title: title, subtitle: "Nyxian · 0 %")
             /* 1.20: queued, not failed, when iOS cannot start it at once (it starts within moments) */
             request.strategy = .queue
             do { try BGTaskScheduler.shared.submit(request) } catch {
                 NSLog("[fork] background build: %@", "\(error)")
             }
         }
-        timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in update() }
+        if timer == nil {
+            timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in update() }
+        }
     }
 
     private static func update() {
         ForkBuildLive.tick()      /* fork 1.19: Live Activity and widget */
         guard #available(iOS 26.0, *), let task = continuedTask as? BGContinuedProcessingTask else { return }
-        let percent = Int64((XCButton.forkProgress() * 100).rounded(.down))
+        let percent = Int64((ForkBuildLive.overallProgress * 100).rounded(.down))
         if task.progress.completedUnitCount != percent {
             task.progress.completedUnitCount = percent
-            task.updateTitle("Building \(name)", subtitle: "Nyxian · \(percent) %")
+            task.updateTitle(title, subtitle: "Nyxian · \(percent) %")
         }
     }
 
-    static func finish(result: Bool, cancelled: Bool) {
+    static func finish(id: String, result: Bool, cancelled: Bool) {
+        guard let one = active.removeValue(forKey: id) else { return }
+        order.removeAll { $0 == id }
+        let name = one.name
+        if leftDuringBuild || UIApplication.shared.applicationState != .active {
+            let content = UNMutableNotificationContent()
+            content.title = cancelled ? "Build cancelled" : (result ? "✅ \(name) built" : "❌ \(name) did not build")
+            content.body = cancelled ? name : (result
+                ? (one.kind == "export" ? "The .ipa is ready: open Nyxian to share it." : "It is installed and running: open Nyxian to see it.")
+                : "Open Nyxian to see the issues.")
+            content.sound = .default
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "fork.build.\(id)", content: content, trigger: nil))
+        }
+        /* others still build: the task and the timer stay */
+        guard active.isEmpty else {
+            update()
+            return
+        }
         timer?.invalidate()
         timer = nil
         if #available(iOS 26.0, *), let task = continuedTask as? BGContinuedProcessingTask {
             task.progress.completedUnitCount = 100
             task.updateTitle(cancelled ? "Build cancelled" : (result ? "Built \(name)" : "Build failed"),
-                             subtitle: result ? "Opening it in Nyxian" : "Open Nyxian to see the issues")
+                             subtitle: result ? (one.kind == "export" ? "Open Nyxian to share the .ipa" : "Opening it in Nyxian") : "Open Nyxian to see the issues")
             task.setTaskCompleted(success: result && !cancelled)
         }
         continuedTask = nil
-        if leftDuringBuild || UIApplication.shared.applicationState != .active {
-            let content = UNMutableNotificationContent()
-            content.title = cancelled ? "Build cancelled" : (result ? "✅ \(name) built" : "❌ \(name) did not build")
-            content.body = cancelled ? name : (result ? "It is installed and running: open Nyxian to see it." : "Open Nyxian to see the issues.")
-            content.sound = .default
-            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "fork.build", content: content, trigger: nil))
-        }
         leftDuringBuild = false
         /* a little longer, so the app is installed and opened before iOS suspends Nyxian */
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) {
-            if !NXBuilder.builds { endUIKitTask() }
+            if active.isEmpty { endUIKitTask() }
         }
     }
 

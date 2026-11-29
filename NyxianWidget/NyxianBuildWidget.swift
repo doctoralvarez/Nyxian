@@ -1,6 +1,8 @@
 /*
- Fork doctoralvarez/Nyxian — version 1.0.0
+ Fork doctoralvarez/Nyxian — version 1.1.0
  Changelog:
+  - 1.1.0 (2026-11-29): several builds at once (up to 3 .ipa exports): the medium
+    widget lists the others under the bar, small and rectangular "+2".
   - 1.0.0 (2026-11-28): "Nyxian Build" widget. While a Run, Export (.ipa) or
     Build goes on: project, stage, percentage, time and a bar; afterwards how
     the last builds went (result, time it took, how long ago). Home screen
@@ -78,6 +80,12 @@ struct NyxianBuildWidgetView: View {
         return entry.state.history.first
     }
 
+    /// 1.1: the other builds running with it (several .ipa exported at once)
+    private var others: [ForkBuildSnapshot] {
+        guard let c = entry.state.current, Date().timeIntervalSince(c.started) <= 30 * 60 else { return [] }
+        return entry.state.others ?? []
+    }
+
     var body: some View {
         if let s = shown {
             switch family {
@@ -106,6 +114,9 @@ struct NyxianBuildWidgetView: View {
             Spacer(minLength: 0)
             Text(s.project).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
             NyxianBuildStageLine(snapshot: s).font(.caption2).foregroundColor(.secondary)
+            if s.running && !others.isEmpty {
+                Text("+\(others.count) more").font(.caption2.weight(.semibold)).foregroundColor(.purple)
+            }
             if !s.running, let f = s.finished {
                 Text(f, style: .relative).font(.caption2).foregroundColor(.secondary).lineLimit(1)
             }
@@ -128,6 +139,8 @@ struct NyxianBuildWidgetView: View {
                 NyxianBuildStageLine(snapshot: s).font(.caption).foregroundColor(.secondary)
                 if s.running {
                     NyxianBuildBar(snapshot: s)
+                    /* 1.1: the other .ipa exported at the same time */
+                    ForEach(others, id: \.self) { NyxianBuildMiniRow(snapshot: $0) }
                 } else {
                     historyRows
                 }
@@ -156,6 +169,7 @@ struct NyxianBuildWidgetView: View {
             HStack(spacing: 4) {
                 Image(systemName: "hammer.fill")
                 Text(s.project).font(.headline).lineLimit(1)
+                if s.running && !others.isEmpty { Text("+\(others.count)").font(.caption.weight(.bold)) }
             }
             NyxianBuildStageLine(snapshot: s).font(.caption)
             NyxianBuildBar(snapshot: s, height: 4)

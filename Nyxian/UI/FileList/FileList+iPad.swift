@@ -21,8 +21,10 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.8.0
+ Fork doctoralvarez/Nyxian — version 1.9.0
  Changelog:
+  - 1.9.0 (2026-11-29): the App Preview does not build while .ipa exports build from
+    the projects list (ForkParallelExport): it waits paused, ▶ when they end.
   - 1.8.0 (2026-11-22): Run (and the App Preview) on a widget extension opens
     Nyxian's gallery of its widgets (ForkWidgetPreview).
   - 1.7.1 (2026-11-22): Run here too says when the app does not start or
@@ -1509,6 +1511,11 @@ final class ForkAppPreviewContainer: UIViewController {
 
     private func load() {
         guard isShown else { return }
+        /* fork 1.9: paused while .ipa exports build from the projects list (▶ when they end) */
+        if ForkParallelExport.isActive {
+            setState(.held, message: "Paused while the .ipa exports build")
+            return
+        }
         if NXBuilder.builds {
             /* another build is running: try again soon */
             busyRetries += 1

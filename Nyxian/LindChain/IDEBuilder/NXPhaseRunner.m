@@ -20,6 +20,13 @@
  See LICENSE for the full license terms.
 */
 
+/*
+ Fork doctoralvarez/Nyxian — version 1.0.0
+ Changelog:
+  - 1.0.0 (2026-11-29): forkProgress (this build's own progress) and
+    forkQuiet (leave the hammer button alone), for parallel .ipa exports.
+*/
+
 #import <LindChain/IDEBuilder/NXPhaseRunner.h>
 #import <UI/XCodeButton.h>
 
@@ -34,6 +41,12 @@
     double _progressStep;
     CFIndex _steps;
     CFIndex _donestep;
+    double _forkProgress;
+}
+
+- (double)forkProgress
+{
+    return _forkProgress;
 }
 
 - (instancetype)init
@@ -74,7 +87,8 @@
 - (void)refreshDoneStep
 {
     double progress = _progressStep * (double)_donestep;
-    [XCButton updateProgressWithValue:progress];
+    _forkProgress = progress;
+    if(!self.forkQuiet) [XCButton updateProgressWithValue:progress];
 }
 
 - (BOOL)runJob:(MDKJob *)job withinPhase:(MDKPhase *)phase
@@ -86,6 +100,7 @@
 
 - (BOOL)runPhase:(MDKPhase *)phase
 {
+    if(self.forkQuiet) return [super runPhase:phase];
     switch(phase.type)
     {
         case MDKJobTypeCompiler:

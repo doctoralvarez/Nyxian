@@ -21,8 +21,11 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.23.1
+ Fork doctoralvarez/Nyxian — version 1.24.0
  Changelog:
+  - 1.24.0 (2026-11-29): Export .ipa from the projects list (hold a project) builds
+    beside other exports, up to 3 at once (ForkParallelExport); from inside a
+    project it is the project window's build, as before.
   - 1.23.1 (2026-11-26): closing an app soon after Run (close button, switcher)
     really shows no SIGKILL notice now: the window session says you closed
     it (the window lookup of 1.22.1 did not find it, so the notice stayed).
@@ -3237,6 +3240,11 @@ final class ForkExportAssistant: UITableViewController {
         let presenter = self.presenter
         dismiss(animated: true) {
             guard let presenter else { return }
+            /* fork 1.24: from the projects list, up to 3 exports build at once (rows above the projects) */
+            if presenter is ContentViewController {
+                ForkParallelExport.start(project: project)
+                return
+            }
             buildProjectWithArgumentUI(targetViewController: presenter, project: project, buildType: .export)
         }
     }
