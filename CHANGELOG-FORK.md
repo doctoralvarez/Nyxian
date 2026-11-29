@@ -5,6 +5,28 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.9.0 — 2026-11-28
+
+- Build progress outside Nyxian, for Run, Export (.ipa) and Build:
+  - **Live Activity** on the lock screen and in the Dynamic Island: project,
+    Run / Export .ipa / Build, stage (Preparing, Compiling, Building widgets,
+    Signing / Installing, Creating .ipa), percentage, time and a bar; at the
+    end how it went, for 2 minutes. Settings › Toolchain › Build Live
+    Activity turns it off.
+  - **Nyxian Build widget** (new NyxianWidget extension, bundle ID
+    `<Nyxian id>.BuildWidget`): home screen small / medium and lock screen
+    circular / rectangular / inline; the build in progress, else the last
+    builds (result, time, how long ago). It reads the App Group
+    `group.org.emexlabs.nyxian.shared` (with SideStore's Team ID suffix when
+    it adds one).
+  - NXBuilder 1.19.0 reports each stage (ForkBuildLive); Info.plist has
+    NSSupportsLiveActivities (+ FrequentUpdates).
+  - The IPA signs the widget and Nyxian with the shared App Group
+    (`tools/fork/sideload-app.entitlements`, `NyxianWidgetSupport/NyxianWidget.entitlements`
+    in build.yml). Before, only Nyxian and LiveProcess got entitlements and
+    without the group, so SideStore would not register it and the widget
+    would see no builds.
+
 ## 2.8.9 — 2026-11-26
 
 - App Store (Xcode): make_project.py 1.3.0 leaves out `UIRequiresFullScreen = NO`

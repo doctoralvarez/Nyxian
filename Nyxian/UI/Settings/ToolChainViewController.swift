@@ -21,8 +21,11 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.3.1
+ Fork doctoralvarez/Nyxian — version 1.4.0
  Changelog:
+  - 1.4.0 (2026-11-28): "Build Live Activity" under Features: the progress of
+    a Run, Export (.ipa) or Build on the lock screen and in the Dynamic
+    Island (on by default; the Nyxian Build widget always follows builds).
   - 1.3.1 (2026-11-19): Build R Package… (CRAN packages for R for iOS).
   - 1.3.0 (2026-11-19): the section is "iOS Builds": besides the token,
     Build Python Wheel, Build C/C++ Library and Build Fortran Library send a
@@ -61,6 +64,7 @@ class ToolChainViewController: NXUITableViewController {
     }
     
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        if section == 0 { return 2 }      /* fork 1.4.0: Build Live Activity */
         if section == 4 { return 3 }
         if section == 5 { return 1 + ForkWheelBuilder.Kind.allCases.count }
         return (section == 3) ? 2 : 1
@@ -69,7 +73,7 @@ class ToolChainViewController: NXUITableViewController {
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         switch section {
         case 0:
-            return "An incremental build compiles only the parts of the code that have changed, reducing build times by avoiding a full rebuild of the entire project."
+            return "An incremental build compiles only the parts of the code that have changed, reducing build times by avoiding a full rebuild of the entire project. Build Live Activity shows the progress of a Run, Export (.ipa) or Build on the lock screen and in the Dynamic Island; the Nyxian Build widget shows it on the home and lock screen."
         case 1:
             return "Using a remote daemon process means that Nyxian does not compile the code directly, it hands it over to a remote daemon process that still runs on your device, which means that if LLVM crashes it will not take Nyxian with it and also it would gurantee that the memory is destroyed after compilation and no broken LLVM state is still present."
         case 2:
@@ -106,7 +110,11 @@ class ToolChainViewController: NXUITableViewController {
         switch indexPath.section {
         case 0:
             cell = tableView.dequeueReusableCell(withIdentifier: ToggleTableCell.reuseIdentifier, for: indexPath) as! ToggleTableCell
-            (cell as! ToggleTableCell).configure(title: "Incremental Build", key: "LDEIncrementalBuild", defaultValue: true)
+            if indexPath.row == 1 {
+                (cell as! ToggleTableCell).configure(title: "Build Live Activity", key: ForkBuildShared.liveActivityKey, defaultValue: true)
+            } else {
+                (cell as! ToggleTableCell).configure(title: "Incremental Build", key: "LDEIncrementalBuild", defaultValue: true)
+            }
             break
         case 1:
             cell = tableView.dequeueReusableCell(withIdentifier: ToggleTableCell.reuseIdentifier, for: indexPath) as! ToggleTableCell

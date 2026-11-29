@@ -420,6 +420,8 @@ jobs:
           fi
 
       # fork: the archive is built without signing, so the IPA carried no entitlements
+      # (2.9.0: Nyxian also gets the shared App Group and the NyxianWidget build widget is
+      # signed with it, so SideStore registers the group and the widget can read the builds)
       # and a signer (SideStore, …) never asked for more memory. ldid writes them into
       # Nyxian and LiveProcess (ad-hoc); the signer requests them for the App ID and keeps
       # those the account allows. Only tools/fork/sideload.entitlements (get-task-allow
@@ -431,9 +433,17 @@ jobs:
           work="$RUNNER_TEMP/entitlements"
           rm -rf "$work" && mkdir -p "$work"
           bins="Payload/Nyxian.app/Nyxian Payload/Nyxian.app/PlugIns/LiveProcess.appex/LiveProcess"
+          # fork 2.9.0: the build widget, with the App Group it shares with Nyxian (it reads the builds there)
+          widget="Payload/Nyxian.app/PlugIns/NyxianWidget.appex/NyxianWidget"
+          if unzip -l Nyxian.ipa "$widget" >/dev/null 2>&1; then bins="$bins $widget"; fi
           unzip -q Nyxian.ipa $bins -d "$work"
           for bin in $bins; do
-            ldid -S"$PWD/tools/fork/sideload.entitlements" "$work/$bin"
+            case "$bin" in
+              */Nyxian.app/Nyxian) ents="$PWD/tools/fork/sideload-app.entitlements" ;;          # + App Group
+              */NyxianWidget) ents="$PWD/NyxianWidgetSupport/NyxianWidget.entitlements" ;;      # App Group only
+              *) ents="$PWD/tools/fork/sideload.entitlements" ;;
+            esac
+            ldid -S"$ents" "$work/$bin"
             echo "== $bin"; ldid -e "$work/$bin"
           done
           ipa="$PWD/Nyxian.ipa"

@@ -11,7 +11,7 @@
 
 VERSION = 0.11.6.4
 // fork doctoralvarez/Nyxian: shown in Settings; bump with every fork release (CHANGELOG-FORK.md)
-NYXIAN_FORK_VERSION = 2.8.8
+NYXIAN_FORK_VERSION = 2.9.0
 BUILD_NUMBER = 20261105.7.RELEASE
 
 NYXIAN_DEVELOPMENT_TEAM = L4A6CKH3TV
@@ -22,3 +22,7 @@ NYXIAN_LIVEPROCESS_PRODUCT_BUNDLE_IDENTIFIER = $(NYXIAN_PRODUCT_BUNDLE_IDENTIFIE
 
 NYXIAN_CODE_SIGN_ENTITLEMENTS = Nyxian/Nyxian.entitlements
 NYXIAN_LIVEPROCESS_CODE_SIGN_ENTITLEMENTS = LiveProcess/LiveProcess.entitlements
+
+// fork 2.9.0: widget extension (Nyxian Build widget + build Live Activity)
+NYXIAN_WIDGET_PRODUCT_BUNDLE_IDENTIFIER = $(NYXIAN_PRODUCT_BUNDLE_IDENTIFIER).BuildWidget
+NYXIAN_WIDGET_CODE_SIGN_ENTITLEMENTS = NyxianWidgetSupport/NyxianWidget.entitlements

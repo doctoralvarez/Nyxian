@@ -137,6 +137,11 @@
 	</array>
 	<key>_EXIgnoreHostAppStateChanges</key>
 	<true/>
+	<!-- fork 2.9.0: build progress as a Live Activity (lock screen, Dynamic Island) -->
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
+	<true/>
 	<!-- fork: builds go on in the background (BGContinuedProcessingTask, iOS 26) -->
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>

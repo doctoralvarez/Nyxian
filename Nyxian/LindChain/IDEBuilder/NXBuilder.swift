@@ -21,8 +21,12 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.18.0
+ Fork doctoralvarez/Nyxian — version 1.19.0
  Changelog:
+  - 1.19.0 (2026-11-28): every Run, Export and Build tells ForkBuildLive its
+    stage (preparing, compiling, building widgets, signing / installing,
+    creating the .ipa) and progress, for the build Live Activity (Dynamic
+    Island, lock screen) and the Nyxian Build widget.
   - 1.18.0 (2026-11-22): Export puts the project's compiled asset catalog into
     the app (Config/AssetCatalog: Assets.car + AppIcon PNGs + CFBundleIcons with
     CFBundleIconName, from Apple's actool on a Mac, see ForkAssetCatalog) when
@@ -511,6 +515,7 @@ final class NXBuilder: NSObject {
                         self.database.addMessage(message: note, severity: note.hasPrefix("App icon: not") ? .warning : .note)
                     }
                     /* fork 1.15: its widget extensions, in PlugIns */
+                    if !ForkEmbeddedExtensions.names(in: self.project).isEmpty { ForkBuildLive.stage("extensions") }
                     try self.forkEmbedExtensions()
                     /* fork 1.17: the index of its App Intents, as Xcode writes it */
                     for note in ForkAppIntentsMetadata.write(project: self.project, bundleURL: self.project.bundleURL) {
@@ -519,6 +524,7 @@ final class NXBuilder: NSObject {
                     /* fork 1.15.1: the keys Xcode writes */
                     ForkEmbeddedExtensions.addStandardKeys(infoURL: self.project.bundleURL.appendingPathComponent("Info.plist"),
                                                           machO: self.project.machoURL, packageType: "APPL")
+                    ForkBuildLive.stage("package")      /* fork 1.19 */
                     try self.package()
                 } else if self.project.projectConfig.signMachOWithNyxianEntitlements {
                     trust_nxt2_sign(self.project.machoURL.path, project.entitlementsConfig.dictionary as CFDictionary, false, nil)
@@ -607,15 +613,16 @@ final class NXBuilder: NSObject {
                     // prepare
                     /* fork: every stage is timed (Build Times) */
                     var flow: [(String?,Double?,() throws -> Void)] = [
-                        (nil,nil,timer.timed(.prepare) { try builder.headsup(buildType: buildType) }),
+                        (nil,nil,timer.timed(.prepare) { ForkBuildLive.stage("prepare"); try builder.headsup(buildType: buildType) }),
                         (nil,nil,timer.timed(.prepare) { try builder.clean() }),
                         (nil,nil,timer.timed(.prepare) { try builder.prepare() }),
-                        (nil,nil,timer.timed(.build) { try builder.build() })
+                        /* fork 1.19: stage for the Live Activity and the widget */
+                        (nil,nil,timer.timed(.build) { ForkBuildLive.stage("compile"); try builder.build() })
                     ];
                     
                     /* fork: a plain build stops after compiling and linking */
                     if buildType != .build {
-                        flow.append(("arrow.down.app.fill",nil,timer.timed(.install) {try builder.install(buildType: buildType, executablePathCallback: { path in
+                        flow.append(("arrow.down.app.fill",nil,timer.timed(.install) { ForkBuildLive.stage("install"); try builder.install(buildType: buildType, executablePathCallback: { path in
                             execPath = path
                         }) }))
                     }
@@ -657,6 +664,8 @@ func buildProjectWithArgumentUI(targetViewController: UIViewController,
         NXBuilder.builds = true
         /* fork: it goes on if you leave Nyxian */
         ForkBackgroundBuild.begin(name: project.projectConfig.displayName ?? "project")
+        /* fork 1.19: Live Activity (Dynamic Island) and the Nyxian Build widget */
+        ForkBuildLive.begin(project: project.projectConfig.displayName ?? "project", buildType: buildType)
         /* fork: the percentage, left of the hammer (the first item is the rightmost) */
         XCButton.resetProgress()
         let percentItem = UIBarButtonItem(customView: XCButton.percentView())
@@ -698,6 +707,7 @@ func buildProjectWithArgumentUI(targetViewController: UIViewController,
                     
                     NXBuilder.builds = false
                     ForkBackgroundBuild.finish(result: result, cancelled: cancelled)
+                    ForkBuildLive.finish(result: result, cancelled: cancelled)      /* fork 1.19 */
                     
                     if cancelled {
                         NXAlertDiagnosticPresenter.notifyUser(with: .note, withMessage: "Build cancelled", withDelay: 0.0)
@@ -1396,6 +1406,7 @@ extension NXBuilder {
     }
 
     private static func update() {
+        ForkBuildLive.tick()      /* fork 1.19: Live Activity and widget */
         guard #available(iOS 26.0, *), let task = continuedTask as? BGContinuedProcessingTask else { return }
         let percent = Int64((XCButton.forkProgress() * 100).rounded(.down))
         if task.progress.completedUnitCount != percent {

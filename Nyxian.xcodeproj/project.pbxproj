@@ -48,6 +48,7 @@
 		8FF64813305678ED00E1E610 /* MobileDevelopmentService.dylib in CopyFiles */ = {isa = PBXBuildFile; fileRef = 8FF6480E3056786A00E1E610 /* MobileDevelopmentService.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		8FF648243056934700E1E610 /* MobileDevelopmentKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 860D91752FAE1F95000D321B /* MobileDevelopmentKit.framework */; };
 		AFF4D5D92DC9390B00B1B5F9 /* Shared in Resources */ = {isa = PBXBuildFile; fileRef = AF99171F2DC8EA3C00DDF895 /* Shared */; };
+		B0797C23A48272E444216526 /* NyxianWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5CD7F5D5FD237415B61EB647 /* NyxianWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -156,6 +157,13 @@
 			remoteGlobalIDString = 860D91742FAE1F95000D321B;
 			remoteInfo = MobileDevelopmentKit;
 		};
+		BC96A2815AF30D087A9F121C /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = AF9916D12DC8C42200DDF895 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7621247F519E3875DBAADA97;
+			remoteInfo = NyxianWidget;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -221,6 +229,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				8F6008783033F9200028EDFD /* LiveProcess.appex in Embed Foundation Extensions */,
+				B0797C23A48272E444216526 /* NyxianWidget.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -358,6 +367,7 @@
 		8FF6480E3056786A00E1E610 /* MobileDevelopmentService.dylib */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = MobileDevelopmentService.dylib; sourceTree = BUILT_PRODUCTS_DIR; };
 		8FFF7C113064D8B9002612E7 /* superslotfix.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = superslotfix.sh; sourceTree = "<group>"; };
 		AF99171F2DC8EA3C00DDF895 /* Shared */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Shared; sourceTree = "<group>"; };
+		5CD7F5D5FD237415B61EB647 /* NyxianWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NyxianWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -1245,6 +1255,11 @@
 			path = Nyxian;
 			sourceTree = "<group>";
 		};
+		485F0CD61425294904EEA0ED /* NyxianWidget */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = NyxianWidget;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1375,6 +1390,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		7EA43FB0C05FEDEBAF203EC6 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -1402,11 +1424,13 @@
 				AF99171F2DC8EA3C00DDF895 /* Shared */,
 				AF9916DB2DC8C42200DDF895 /* Nyxian */,
 				798692F02E627A3B00390D7E /* LiveProcess */,
+				485F0CD61425294904EEA0ED /* NyxianWidget */,
 				8FF647B13054D56000E1E610 /* Daemons */,
 				8FB3C1EC303145D600DB3ABC /* Frameworks */,
 				79AA11BD2F7FFE24002FEAF2 /* nxtool */,
 				7944B5662DEC74FC00834134 /* Frameworks */,
 				79BF97F72E6291EE00C60D4C /* LiveProcess.appex */,
+				5CD7F5D5FD237415B61EB647 /* NyxianWidget.appex */,
 				7944B5652DEC74EA00834134 /* Nyxian.app */,
 				79AA11BC2F7FFE24002FEAF2 /* nxtool */,
 				86DCC25A2FA5209600973169 /* CoreCompiler.framework */,
@@ -1725,6 +1749,7 @@
 			);
 			dependencies = (
 				8FB3BE8C303131D800DB3ABC /* PBXTargetDependency */,
+				2030EEF4DE44FEB905D2E8B1 /* PBXTargetDependency */,
 				8FDD8470305C4EF200949118 /* PBXTargetDependency */,
 				8F75F71B30635DBB004D9A49 /* PBXTargetDependency */,
 			);
@@ -1760,6 +1785,28 @@
 			productReference = 79BF97F72E6291EE00C60D4C /* LiveProcess.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		7621247F519E3875DBAADA97 /* NyxianWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 46A3056FC81865F532214DFE /* Build configuration list for PBXNativeTarget "NyxianWidget" */;
+			buildPhases = (
+				E5299C0354632D1488F80444 /* Sources */,
+				7EA43FB0C05FEDEBAF203EC6 /* Frameworks */,
+				D4A70173FA253465AE07D121 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				485F0CD61425294904EEA0ED /* NyxianWidget */,
+			);
+			name = NyxianWidget;
+			packageProductDependencies = (
+			);
+			productName = NyxianWidget;
+			productReference = 5CD7F5D5FD237415B61EB647 /* NyxianWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -1770,6 +1817,9 @@
 				LastSwiftUpdateCheck = 2600;
 				LastUpgradeCheck = 2700;
 				TargetAttributes = {
+					7621247F519E3875DBAADA97 = {
+						CreatedOnToolsVersion = 26.0;
+					};
 					79AA11BB2F7FFE24002FEAF2 = {
 						CreatedOnToolsVersion = 26.0.1;
 					};
@@ -1825,6 +1875,7 @@
 			targets = (
 				AF9916D82DC8C42200DDF895 /* Nyxian */,
 				B131FA82D732FCD187DD75FB /* LiveProcess */,
+				7621247F519E3875DBAADA97 /* NyxianWidget */,
 				8FDD845B305C4E9200949118 /* Broadpatch */,
 				8FF32DEC3036F59E00C46FE4 /* HWHook */,
 				8F2530D2309A15BE0058F953 /* LiveProcessLegacy */,
@@ -1875,6 +1926,13 @@
 			buildActionMask = 2147483647;
 			files = (
 				AFF4D5D92DC9390B00B1B5F9 /* Shared in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D4A70173FA253465AE07D121 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1979,6 +2037,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E5299C0354632D1488F80444 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -2057,6 +2122,11 @@
 			isa = PBXTargetDependency;
 			target = 860D91742FAE1F95000D321B /* MobileDevelopmentKit */;
 			targetProxy = 8FF648263056934700E1E610 /* PBXContainerItemProxy */;
+		};
+		2030EEF4DE44FEB905D2E8B1 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 7621247F519E3875DBAADA97 /* NyxianWidget */;
+			targetProxy = BC96A2815AF30D087A9F121C /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -3352,6 +3422,70 @@
 			};
 			name = Release;
 		};
+		F8A0BD2AC6E0A83C3051493F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 79277DC02EE8752800F18B30 /* Config.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = "$(NYXIAN_WIDGET_CODE_SIGN_ENTITLEMENTS)";
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(BUILD_NUMBER)";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = NyxianWidgetSupport/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Nyxian Build";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = "$(VERSION)";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(NYXIAN_WIDGET_PRODUCT_BUNDLE_IDENTIFIER)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		24D510CB40901C05928F46B5 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 79277DC02EE8752800F18B30 /* Config.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = "$(NYXIAN_WIDGET_CODE_SIGN_ENTITLEMENTS)";
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(BUILD_NUMBER)";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = NyxianWidgetSupport/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Nyxian Build";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = "$(VERSION)";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(NYXIAN_WIDGET_PRODUCT_BUNDLE_IDENTIFIER)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -3486,6 +3620,15 @@
 			buildConfigurations = (
 				AF9916E82DC8C42400DDF895 /* Debug */,
 				AF9916E92DC8C42400DDF895 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		46A3056FC81865F532214DFE /* Build configuration list for PBXNativeTarget "NyxianWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F8A0BD2AC6E0A83C3051493F /* Debug */,
+				24D510CB40901C05928F46B5 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
