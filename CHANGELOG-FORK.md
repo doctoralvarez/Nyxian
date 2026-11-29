@@ -5,6 +5,14 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.10.3 — 2026-11-29
+
+- Parallel .ipa exports: when the last one ended, the "Live checking and
+  previews are back on" alert could close the save / share sheet of the
+  .ipa before you could use it. That notice (and "…paused…") is now a line
+  above the export rows in Projects, not an alert; "back on" goes after a
+  few seconds.
+
 ## 2.10.2 — 2026-11-29
 
 - **Linker fix**: projects with many files (more than 64 linker arguments,

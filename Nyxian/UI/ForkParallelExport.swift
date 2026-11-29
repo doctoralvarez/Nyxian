@@ -1,6 +1,10 @@
 /*
- Fork doctoralvarez/Nyxian — version 1.0.0
+ Fork doctoralvarez/Nyxian — version 1.0.1
  Changelog:
+  - 1.0.1 (2026-11-29): "Live checking and previews are back on" (and
+    "…paused…") is no longer an alert: it closed the save / share sheet of
+    the .ipa that had just ended before you could use it. It is now a line
+    above the export rows (the "back on" one goes after a few seconds).
   - 1.0.0 (2026-11-29): up to 3 .ipa exports at once from the projects list
     (hold a project › Export .ipa › Export, then the same with others).
     Each one is a row above the projects: name, stage, percentage and a bar,
@@ -72,6 +76,22 @@ enum ForkParallelExport {
 
     private(set) static var jobs: [Job] = []
 
+    /// 1.0.1: the line above the rows (paused / back on)
+    private(set) static var notice: String? = nil
+    private static var noticeGeneration = 0
+    private static func setNotice(_ text: String, for seconds: Double?) {
+        notice = text
+        noticeGeneration += 1
+        let generation = noticeGeneration
+        NotificationCenter.default.post(name: changed, object: nil)
+        guard let seconds else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+            guard generation == noticeGeneration else { return }
+            notice = nil
+            NotificationCenter.default.post(name: changed, object: nil)
+        }
+    }
+
     /// Exports building now (read by the build threads too)
     static var runningCount: Int {
         os_unfair_lock_lock(&countLock); defer { os_unfair_lock_unlock(&countLock) }
@@ -102,7 +122,8 @@ enum ForkParallelExport {
         let job = Job(project: project)
         jobs.append(job)
         if !wasActive {
-            NXAlertDiagnosticPresenter.notifyUser(with: .note, withMessage: "Live checking and previews are paused while the .ipa are built", withDelay: 0.0)
+            /* 1.0.1: a line above the rows, not an alert */
+            setNotice("Live checking and previews are paused while the .ipa are built", for: nil)
         }
         NotificationCenter.default.post(name: changed, object: nil)
         NXDocumentManager.shared().saveAll {
@@ -189,7 +210,8 @@ enum ForkParallelExport {
 
     private static func ended() {
         guard !isActive else { return }
-        NXAlertDiagnosticPresenter.notifyUser(with: .note, withMessage: "Live checking and previews are back on", withDelay: 0.0)
+        /* 1.0.1: not an alert: it closed the share sheet of the .ipa that had just ended */
+        setNotice("Live checking and previews are back on", for: 6)
     }
 }
 
@@ -202,6 +224,7 @@ final class ForkParallelExportTray: UIView {
     private let stack = UIStackView()
     private var timer: Timer?
     private var rows: [ObjectIdentifier: Row] = [:]
+    private let noticeLabel = UILabel()
 
     /// Shows the rows in this table's header while there are exports
     static func install(in host: UITableViewController) {
@@ -220,6 +243,10 @@ final class ForkParallelExportTray: UIView {
         stack.spacing = 8
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
+        noticeLabel.font = .preferredFont(forTextStyle: .footnote)
+        noticeLabel.textColor = .secondaryLabel
+        noticeLabel.numberOfLines = 0
+        stack.addArrangedSubview(noticeLabel)
         NSLayoutConstraint.activate([
             stack.topAnchor.constraint(equalTo: topAnchor, constant: 8),
             stack.leadingAnchor.constraint(equalTo: layoutMarginsGuide.leadingAnchor),
@@ -238,7 +265,10 @@ final class ForkParallelExportTray: UIView {
     @objc private func refresh() {
         guard let tableView else { return }
         let jobs = ForkParallelExport.jobs
-        /* rows: the same order as the exports */
+        /* 1.0.1: the paused / back-on line on top */
+        noticeLabel.text = ForkParallelExport.notice
+        noticeLabel.isHidden = ForkParallelExport.notice == nil
+        /* rows: the same order as the exports (after the line) */
         let ids = Set(jobs.map { ObjectIdentifier($0) })
         for (id, row) in rows where !ids.contains(id) {
             row.removeFromSuperview()
@@ -253,14 +283,14 @@ final class ForkParallelExportTray: UIView {
                 row = Row(job: job, host: host)
                 rows[id] = row
             }
-            if stack.arrangedSubviews.firstIndex(of: row) != index {
+            if stack.arrangedSubviews.firstIndex(of: row) != index + 1 {
                 stack.removeArrangedSubview(row)
-                stack.insertArrangedSubview(row, at: min(index, stack.arrangedSubviews.count))
+                stack.insertArrangedSubview(row, at: min(index + 1, stack.arrangedSubviews.count))
             }
             row.update()
         }
 
-        if jobs.isEmpty {
+        if jobs.isEmpty && ForkParallelExport.notice == nil {
             if tableView.tableHeaderView === self {
                 tableView.tableHeaderView = nil
             }
