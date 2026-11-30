@@ -5,6 +5,15 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.11.0 — 2026-11-29
+
+- Share extensions (and other app extensions besides widgets) built with the
+  app: an extension project can declare its own `NSExtension` in its
+  Info-extra.plist (point `com.apple.share-services`, principal class,
+  activation rule). Export embeds it with that point instead of the widget's,
+  and App Store Connect › Xcode on Mac keeps it too. Turn the extension on
+  in Export › Extensions (off and on again if it was on before).
+
 ## 2.10.3 — 2026-11-29
 
 - Parallel .ipa exports: when the last one ended, the "Live checking and

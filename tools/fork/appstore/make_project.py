@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
-# fork doctoralvarez/Nyxian — version 1.3.0
+# fork doctoralvarez/Nyxian — version 1.4.0
 # Changelog:
+#  - 1.4.0 (2026-11-29): an extension keeps the NSExtension of its
+#    Info-extra.plist (NSExtensionPrincipalClass, NSExtensionAttributes: a
+#    Share extension); only the point is set from the manifest.
 #  - 1.3.0 (2026-11-26): UIRequiresFullScreen = NO is left out (it is the
 #    default, and iOS 26 deprecates the key: Xcode warned about it in every
 #    target); a YES stays.
@@ -224,7 +227,10 @@ def main():
             "CFBundleInfoDictionaryVersion": "6.0",
         })
         info.setdefault("CFBundleDisplayName", ext.get("name") or name)
-        info["NSExtension"] = {"NSExtensionPointIdentifier": ext.get("point") or "com.apple.widgetkit-extension"}
+        # 1.4.0: an extension's own NSExtension (a Share extension's principal class and activation rule) stays
+        ns = info.get("NSExtension") if isinstance(info.get("NSExtension"), dict) else {}
+        ns["NSExtensionPointIdentifier"] = ext.get("point") or ns.get("NSExtensionPointIdentifier") or "com.apple.widgetkit-extension"
+        info["NSExtension"] = ns
         info_path = f"{name}-Info.plist"
         write_plist(os.path.join(out, info_path), info)
         settings = base_settings(ext, ext["bundleID"])

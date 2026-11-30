@@ -21,8 +21,11 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.21.0
+ Fork doctoralvarez/Nyxian — version 1.22.0
  Changelog:
+  - 1.22.0 (2026-11-29): an extension that declares its own point in Info-extra.plist
+    (NSExtension › NSExtensionPointIdentifier, e.g. com.apple.share-services for
+    a Share extension) is embedded with that point instead of the widget's.
   - 1.21.0 (2026-11-29): up to 3 .ipa exports at once (ForkParallelExport,
     from the projects list): a build started for one has its own Cancel,
     progress, Live Activity row and Build Times, leaves the hammer button
@@ -839,8 +842,19 @@ enum ForkEmbeddedExtensions {
         if list.isEmpty { appPlist.removeValue(forKey: listKey) } else { appPlist[listKey] = list }
         write(appPlist, app)
         var extPlist = plist(ext)
-        if on { extPlist[pointKey] = widgetPoint } else { extPlist.removeValue(forKey: pointKey) }
+        if on { extPlist[pointKey] = declaredPoint(ext) ?? widgetPoint } else { extPlist.removeValue(forKey: pointKey) }
         write(extPlist, ext)
+    }
+
+    /// fork 1.22: the point an extension declares in its Info-extra.plist
+    /// (NSExtension > NSExtensionPointIdentifier, e.g. com.apple.share-services)
+    static func declaredPoint(_ ext: NXProject) -> String? {
+        let url = (ext.url as URL).appendingPathComponent("Info-extra.plist")
+        guard let data = try? Data(contentsOf: url),
+              let info = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any],
+              let ns = info["NSExtension"] as? [String: Any],
+              let point = ns["NSExtensionPointIdentifier"] as? String, !point.isEmpty else { return nil }
+        return point
     }
 
     /// The last part of the extension's bundle ID: its executable name, letters, digits and "-"

@@ -21,8 +21,11 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.11.0
+ Fork doctoralvarez/Nyxian — version 1.12.0
  Changelog:
+  - 1.12.0 (2026-11-29): an extension project (NXExtensionPoint) keeps the NSExtension of
+    its Info-extra.plist (a Share extension needs its point, principal class
+    and activation rule); an app still cannot set it.
   - 1.11.0 (2026-11-22): Info-extra.plist at the project's root goes into the
     app's Info.plist (background modes, URL schemes, BGTask identifiers…);
     lists are joined, the app's identity keys stay the project's.
@@ -303,11 +306,20 @@ static NSArray<NSString*> *NXForkOverlayImports(NSString *sourceRoot)
         NSDictionary *infoExtra = [NSDictionary dictionaryWithContentsOfFile:infoExtraPath];
         if([infoExtra isKindOfClass:[NSDictionary class]])
         {
-            NSSet<NSString*> *identityKeys = [NSSet setWithArray:@[
+            /*
+             * fork 1.22: an extension project (NXExtensionPoint) may declare its
+             * own NSExtension in Info-extra.plist (a Share extension needs its
+             * point, principal class and activation rule); apps still can't.
+             */
+            id ownPoint = self.dictionary[@"NXExtensionPoint"];
+            BOOL isExtension = [ownPoint isKindOfClass:[NSString class]] && [ownPoint length] > 0;
+            NSMutableArray<NSString*> *identityList = [@[
                 @"CFBundleExecutable", @"CFBundleIdentifier", @"CFBundleName", @"CFBundleVersion",
                 @"CFBundleShortVersionString", @"MinimumOSVersion", @"CFBundlePackageType",
-                @"NXApplicationGroups", @"NSExtension"
-            ]];
+                @"NXApplicationGroups"
+            ] mutableCopy];
+            if(!isExtension) [identityList addObject:@"NSExtension"];
+            NSSet<NSString*> *identityKeys = [NSSet setWithArray:identityList];
             for(id key in infoExtra)
             {
                 if(![key isKindOfClass:[NSString class]] || [identityKeys containsObject:key]) continue;
