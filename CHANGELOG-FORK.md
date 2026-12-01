@@ -5,6 +5,12 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.12.2 — 2026-11-30
+
+- Import App from Zip: the version a zip or folder name carries is left out
+  of the new project's name and bundle ID — "EZStats_v2.18.2" becomes
+  "EZStats" (also "-1.0", " v3", "FocusPocusV3", " (1)", GitHub's "-main").
+
 ## 2.12.1 — 2026-11-30
 
 - Import App from Zip: when a project with the same name already exists (the

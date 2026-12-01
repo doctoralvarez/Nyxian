@@ -1,6 +1,9 @@
 /*
- Fork doctoralvarez/Nyxian — version 1.1.0
+ Fork doctoralvarez/Nyxian — version 1.2.0
  Changelog:
+  - 1.2.0 (2026-11-30): the version a zip or folder name carries is left out
+    of the project's name and bundle ID ("EZStats_v2.18.2" → "EZStats"; also
+    "-1.0", " v3", " (1)", GitHub's "-main" / "-master").
   - 1.1.0 (2026-11-30): when a project with the same name already exists
     (the app, the widget or the Share extension), it asks: Replace (that
     project gets the zip's files: its Swift files are replaced, resources with
@@ -120,7 +123,7 @@ enum ForkAppZipImport {
             throw ImportError.noSwift
         }
         var notes: [String] = []
-        let rootName = root == temp ? zip.deletingPathExtension().lastPathComponent : root.lastPathComponent
+        let rootName = cleanName(root == temp ? zip.deletingPathExtension().lastPathComponent : root.lastPathComponent)
 
         /* the folders with Swift code, and what each one is */
         let looseSwift = visibleItems(root).contains { $0.pathExtension == "swift" }
@@ -128,7 +131,7 @@ enum ForkAppZipImport {
         for folder in visibleItems(root) where isDirectory(folder) && folder.pathExtension.isEmpty {
             let swift = swiftFiles(in: folder)
             guard !swift.isEmpty else { continue }
-            parts.append(Part(folder: folder, name: folder.lastPathComponent, kind: classify(folder, swift: swift), swiftCount: swift.count))
+            parts.append(Part(folder: folder, name: cleanName(folder.lastPathComponent), kind: classify(folder, swift: swift), swiftCount: swift.count))
         }
         let entries = parts.filter { $0.kind != .shared }
         let apps = entries.filter { $0.kind == .app }
@@ -168,6 +171,33 @@ enum ForkAppZipImport {
         }
         parts.sort { order($0.kind) < order($1.kind) }
         return Plan(temp: temp, root: root, parts: parts, notes: notes)
+    }
+
+    /// 1.2: "EZStats_v2.18.2" → "EZStats": no version, copy number or branch at the end of the name
+    static func cleanName(_ raw: String) -> String {
+        let patterns = [
+            #"\s*\(\d+\)$"#,                                   // " (1)": a copy
+            #"[\s_\-.]+([Mm]ain|[Mm]aster)$"#,                          // GitHub's zip
+            #"[\s_\-.]+[vV]\d+(?:[._]\d+)*$"#,                  // "_v2.18.2", " v3", "-V1_2"
+            #"(?<=[a-z])V\d+(?:[._]\d+)*$"#,                     // "FocusPocusV3" (not "Rev2")
+            #"[\s_\-]+\d+(?:[._]\d+)+$"#,                       // "-1.0", " 2.18.2"
+            #"[\s_\-]+\d+$"#                                    // "_2"
+        ]
+        var name = raw.trimmingCharacters(in: .whitespaces)
+        var changed = true
+        while changed {
+            changed = false
+            for p in patterns {
+                guard let re = try? NSRegularExpression(pattern: p) else { continue }
+                let range = NSRange(name.startIndex..., in: name)
+                let out = re.stringByReplacingMatches(in: name, range: range, withTemplate: "")
+                if out != name, !out.trimmingCharacters(in: .whitespaces).isEmpty {
+                    name = out.trimmingCharacters(in: .whitespaces)
+                    changed = true
+                }
+            }
+        }
+        return name
     }
 
     private static func order(_ k: Kind) -> Int {
