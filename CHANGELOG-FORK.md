@@ -5,6 +5,25 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.12.0 — 2026-11-30
+
+- **Import App from Zip** (new button next to Import in Projects, and in
+  Import's menu): a zip with an app's files becomes a Nyxian project with the
+  usual Config and Resources folders. Swift files keep their folders,
+  Info.plist becomes Info-extra.plist (without Xcode's `$(VARIABLES)` and the
+  keys Nyxian writes), `.entitlements` becomes Config/AppEntitlements.plist,
+  asset catalogs become loose images (and the app icon), everything else goes
+  to Resources.
+- When the zip holds several folders, the app, its widget extension and its
+  Share extension are recognized (by their Info.plist, or @main App /
+  WidgetBundle / the Share view controller, or the folder name) and each one
+  becomes its own project; the widget and the Share extension are turned on
+  in the app's Export › Extensions. A Share extension gets its point, its
+  view controller as principal class and an activation rule (text, a link,
+  images, files) when it lacks them. Folders of code without @main go into
+  every project (Shared/<name>). A summary shows what was found before
+  anything is created.
+
 ## 2.11.0 — 2026-11-29
 
 - Share extensions (and other app extensions besides widgets) built with the

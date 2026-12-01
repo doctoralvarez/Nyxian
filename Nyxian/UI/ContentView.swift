@@ -21,8 +21,12 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.53.0
+ Fork doctoralvarez/Nyxian — version 1.54.0
  Changelog:
+  - 1.54.0 (2026-11-30): "Import App from Zip" — its own button (box with an
+    arrow) next to Import, and in Import's menu: an app's files in a zip become
+    a project, or one project each for the app, its widget and its Share
+    extension (ForkAppZipImport.swift).
   - 1.53.0 (2026-11-29): the .ipa exports started here (up to 3 at once) are rows
     above the projects: stage, percentage, Cancel, then Share or the issues.
   - 1.52.0 (2026-11-23): projects list › hold a project › "Export .ipa": opens the
@@ -414,6 +418,10 @@ import Network
                 UIAction(title: "Import File…", image: UIImage(systemName: "doc.zipper")) { [weak self] _ in
                     self?.presentImportPicker()
                 },
+                /* fork 1.54: an app (and its widget / Share extension) from a zip of its files */
+                UIAction(title: "Import App from Zip…", image: UIImage(systemName: "shippingbox.and.arrow.backward")) { [weak self] _ in
+                    self?.forkPresentAppZipPicker()
+                },
                 UIAction(title: "Clone from GitHub…", image: UIImage(systemName: "arrow.down.circle")) { [weak self] _ in
                     self?.forkPresentGitHubClone()
                 },
@@ -472,7 +480,11 @@ import Network
                 }
             ])
         )
-        self.navigationItem.setRightBarButtonItems([createItem, importItem, pythonItem], animated: false)
+        /* fork 1.54: Import App from Zip — its own button */
+        let appZipItem = UIBarButtonItem(image: UIImage(systemName: "shippingbox.and.arrow.backward"),
+                                         primaryAction: UIAction { [weak self] _ in self?.forkPresentAppZipPicker() })
+        appZipItem.accessibilityLabel = "Import App from Zip"
+        self.navigationItem.setRightBarButtonItems([createItem, importItem, appZipItem, pythonItem], animated: false)
         
         /* fork: hold ⌘ for the shortcut list; editor font size 20 by default */
         KeyboardShortcutsHUD.shared.start()
@@ -1770,7 +1782,7 @@ enum SwiftPlaygroundsImporter {
     
     // MARK: helpers
     
-    private static func appIconSet(in catalog: URL) -> URL? {
+    /* fork 1.54: also ForkAppZipImport */ static func appIconSet(in catalog: URL) -> URL? {
         guard let enumerator = FileManager.default.enumerator(at: catalog, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { return nil }
         for case let url as URL in enumerator where url.pathExtension == "appiconset" {
             return url
@@ -1779,7 +1791,7 @@ enum SwiftPlaygroundsImporter {
     }
     
     /// The biggest light-mode image of an icon set (single-size 1024 sets and legacy multi-size sets).
-    private static func largestImage(in iconSet: URL) -> UIImage? {
+    /* fork 1.54: also ForkAppZipImport */ static func largestImage(in iconSet: URL) -> UIImage? {
         guard let data = try? Data(contentsOf: iconSet.appendingPathComponent("Contents.json")),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let entries = json["images"] as? [[String: Any]] else { return nil }
@@ -1804,7 +1816,7 @@ enum SwiftPlaygroundsImporter {
     }
     
     /// Copies the image files of every imageset as loose files named after the set ("logo.png", "logo@2x.png").
-    private static func convertAssetCatalogImages(_ catalog: URL, into resources: URL) -> (images: Int, skipped: Int) {
+    /* fork 1.54: also ForkAppZipImport */ static func convertAssetCatalogImages(_ catalog: URL, into resources: URL) -> (images: Int, skipped: Int) {
         let fm = FileManager.default
         var images = 0
         var skipped = 0
@@ -1848,7 +1860,7 @@ enum SwiftPlaygroundsImporter {
         return (images, skipped)
     }
     
-    private static func updateProjectConfig(_ project: NXProject, displayName: String, displayVersion: String?, bundleVersion: String?) {
+    /* fork 1.54: also ForkAppZipImport */ static func updateProjectConfig(_ project: NXProject, displayName: String, displayVersion: String?, bundleVersion: String?) {
         let plistURL = project.url.appendingPathComponent("Config/Project.plist")
         guard let data = try? Data(contentsOf: plistURL),
               var plist = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any] else { return }
@@ -3334,6 +3346,8 @@ enum ForkFilesApp {
 enum ForkProjectPicker {
     enum Purpose {
         case importProject
+        /* fork 1.54: Import App from Zip (ForkAppZipImport) */
+        case importAppZip
         case updateFromSwiftPM(NXProject)
         case appIcon(NXProject)
     }
@@ -3344,6 +3358,9 @@ extension ContentViewController {
         let types: [UTType]
         switch purpose {
         case .importProject:
+            return
+        case .importAppZip:
+            forkPresentAppZipPicker()
             return
         case .updateFromSwiftPM(let project):
             /* replacing every Swift file is not undoable, so ask first */
@@ -3378,6 +3395,8 @@ extension ContentViewController {
         switch purpose {
         case .importProject:
             return
+        case .importAppZip:
+            forkImportAppZip(url)
         case .appIcon(let project):
             guard let image = UIImage(contentsOfFile: url.path) else {
                 NXAlertDiagnosticPresenter.notifyUser(with: .error, withMessage: "That file is not an image.", withDelay: 0.0)
