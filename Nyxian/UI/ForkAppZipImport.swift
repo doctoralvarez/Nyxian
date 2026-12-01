@@ -1,6 +1,11 @@
 /*
- Fork doctoralvarez/Nyxian — version 1.2.0
+ Fork doctoralvarez/Nyxian — version 1.2.1
  Changelog:
+  - 1.2.1 (2026-12-01): the Swift files go to the project's root: a folder
+    that wraps all of them (e.g. "EZStats/" inside the app's folder) is left
+    out of their paths, and out of the resources' paths. A zipped Nyxian
+    project's own Config folder is not copied as resources (its
+    AppEntitlements.plist is kept).
   - 1.2.0 (2026-11-30): the version a zip or folder name carries is left out
     of the project's name and bundle ID ("EZStats_v2.18.2" → "EZStats"; also
     "-1.0", " v3", " (1)", GitHub's "-main" / "-master").
@@ -328,6 +333,21 @@ enum ForkAppZipImport {
         try? FileManager.default.removeItem(at: plan.temp)
     }
 
+    /// 1.2.1: the folders every Swift file of `folder` is inside ("EZStats" for EZStats/App.swift, EZStats/Views/A.swift)
+    private static func wrapperPath(of folder: URL) -> String {
+        let dirs: [[String]] = swiftFiles(in: folder).map { url in
+            Array(relative(url, to: folder).split(separator: "/").dropLast().map(String.init))
+        }
+        guard var common = dirs.first else { return "" }
+        for d in dirs.dropFirst() {
+            var n = 0
+            while n < common.count && n < d.count && common[n] == d[n] { n += 1 }
+            common = Array(common.prefix(n))
+            if common.isEmpty { break }
+        }
+        return common.joined(separator: "/")
+    }
+
     private static func identifier(_ name: String, fallback: String) -> String {
         var r = String(name.unicodeScalars.filter { (CharacterSet.alphanumerics.contains($0) && $0.isASCII) || $0 == "_" })
         if r.isEmpty { r = fallback }
@@ -358,10 +378,19 @@ enum ForkAppZipImport {
         func take(_ folder: URL, prefix: String) throws {
             /* the shared code's folder stays apart: Shared/<name>/… */
             let excludeNested = part.kind == .app && part.folder == folder ? shared.map { $0.folder.standardizedFileURL.path } : []
+            /* 1.2.1: the folder all its Swift files are in is not kept in the paths (they go to the root) */
+            let wrapper = wrapperPath(of: folder)
             for file in files(in: folder) {
                 if excludeNested.contains(where: { file.standardizedFileURL.path.hasPrefix($0 + "/") }) { continue }
-                let rel = prefix + relative(file, to: folder)
+                var raw = relative(file, to: folder)
+                if !wrapper.isEmpty, raw.hasPrefix(wrapper + "/") { raw = String(raw.dropFirst(wrapper.count + 1)) }
                 let name = file.lastPathComponent
+                /* 1.2.1: a zipped Nyxian project: its Config is the new project's own */
+                if raw.hasPrefix("Config/") {
+                    if name == "AppEntitlements.plist" { entitlements.merge(readPlist(file)) { a, _ in a } }
+                    continue
+                }
+                let rel = prefix + raw
                 switch file.pathExtension {
                 case "swift":
                     try copy(file, to: root.appendingPathComponent(rel))

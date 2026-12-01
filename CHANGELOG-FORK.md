@@ -5,6 +5,14 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.12.3 — 2026-12-01
+
+- Import App from Zip: when the app's Swift files came inside one more folder
+  (e.g. `EZStats/EZStats/*.swift`), the project got that folder with the
+  Swift files in it. They now go to the project's root (the folder that
+  wraps all of them is left out of the paths, also for resources), and a
+  zipped Nyxian project's own Config folder is no longer copied as resources.
+
 ## 2.12.2 — 2026-11-30
 
 - Import App from Zip: the version a zip or folder name carries is left out
