@@ -1,6 +1,11 @@
 /*
- Fork doctoralvarez/Nyxian — version 1.0.0
+ Fork doctoralvarez/Nyxian — version 1.1.0
  Changelog:
+  - 1.1.0 (2026-11-30): when a project with the same name already exists
+    (the app, the widget or the Share extension), it asks: Replace (that
+    project gets the zip's files: its Swift files are replaced, resources with
+    the same name overwritten, Info-extra.plist keys updated; its Config,
+    bundle ID, name, icon and extensions stay), Keep Both, or Cancel.
   - 1.0.0 (2026-11-30): Projects › zipper button (or Import › "Import App from
     Zip…"): a .zip with an app's files (Swift, Info.plist, entitlements,
     assets, resources) becomes a Nyxian project. When the zip holds several
@@ -220,24 +225,63 @@ enum ForkAppZipImport {
 
     // MARK: making the projects
 
-    static func run(_ plan: Plan) throws -> (projects: [NXProject], notes: [String]) {
+    /// The executable each project gets (the same names run() uses)
+    private static func executables(_ plan: Plan) -> [(part: Part, exe: String)] {
+        guard let appPart = plan.parts.first(where: { $0.kind == .app }) else { return [] }
+        let appExe = identifier(appPart.name, fallback: "ImportedApp")
+        var out: [(part: Part, exe: String)] = [(part: appPart, exe: appExe)]
+        for part in plan.parts where part.kind == .widget || part.kind == .share {
+            var exe = identifier(part.name, fallback: part.kind == .widget ? "\(appExe)Widget" : "\(appExe)Share")
+            if exe == appExe { exe += part.kind == .widget ? "Widget" : "Share" }
+            out.append((part: part, exe: exe))
+        }
+        return out
+    }
+
+    /// 1.1: a project already there with that executable or name
+    private static func existingProject(executable: String, name: String) -> NXProject? {
+        let projectsURL = NXBootstrap.shared().rootURL.appendingPathComponent("Projects")
+        let fm = FileManager.default
+        guard let items = try? fm.contentsOfDirectory(at: projectsURL, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { return nil }
+        for url in items where fm.fileExists(atPath: url.appendingPathComponent("Config/Project.plist").path) {
+            guard let p = NXProject(url: url) else { continue }
+            let exe = p.projectConfig.executable ?? ""
+            let display = p.projectConfig.displayName ?? ""
+            if exe == executable || display == name || display == executable { return p }
+        }
+        return nil
+    }
+
+    /// 1.1: the projects of this zip that already exist (by part name)
+    static func conflicts(_ plan: Plan) -> [(name: String, project: NXProject)] {
+        executables(plan).compactMap { item in
+            existingProject(executable: item.exe, name: item.part.name).map { (name: item.part.name, project: $0) }
+        }
+    }
+
+    static func run(_ plan: Plan, replace: Bool = false) throws -> (projects: [NXProject], notes: [String]) {
         let projectsURL = NXBootstrap.shared().rootURL.appendingPathComponent("Projects")
         var org = ProjectTemplateOptionsModel(schemeKind: .app).normalizedOrganizationIdentifier
         if org.isEmpty { org = "com.example" }
         let shared = plan.parts.filter { $0.kind == .shared }
         var created: [NXProject] = []
+        var replaced: [NXProject] = []
         var notes: [String] = plan.notes
         do {
             guard let appPart = plan.parts.first(where: { $0.kind == .app }) else { throw ImportError.noApp }
             let appExe = identifier(appPart.name, fallback: "ImportedApp")
             let appBundle = "\(org).\(appExe)"
-            let app = try make(appPart, executable: appExe, bundle: appBundle, org: org, shared: shared, into: projectsURL, notes: &notes)
-            created.append(app)
+            let appExisting = replace ? existingProject(executable: appExe, name: appPart.name) : nil
+            let app = try make(appPart, executable: appExe, bundle: appBundle, org: org, shared: shared, into: projectsURL,
+                               existing: appExisting, notes: &notes)
+            if appExisting == nil { created.append(app) } else { replaced.append(app) }
             for part in plan.parts where part.kind == .widget || part.kind == .share {
                 var exe = identifier(part.name, fallback: part.kind == .widget ? "\(appExe)Widget" : "\(appExe)Share")
                 if exe == appExe { exe += part.kind == .widget ? "Widget" : "Share" }
-                let ext = try make(part, executable: exe, bundle: "\(appBundle).\(exe)", org: appBundle, shared: shared, into: projectsURL, notes: &notes)
-                created.append(ext)
+                let extExisting = replace ? existingProject(executable: exe, name: part.name) : nil
+                let ext = try make(part, executable: exe, bundle: "\(appBundle).\(exe)", org: appBundle, shared: shared, into: projectsURL,
+                                   existing: extExisting, notes: &notes)
+                if extExisting == nil { created.append(ext) } else { replaced.append(ext) }
                 ForkEmbeddedExtensions.setEmbedded(ext, in: app, on: true)
             }
             ForkPreflight.ensureEncryptionExempt(app)
@@ -247,7 +291,7 @@ enum ForkAppZipImport {
             throw error
         }
         try? FileManager.default.removeItem(at: plan.temp)
-        return (created, notes)
+        return (replaced + created, notes)
     }
 
     static func discard(_ plan: Plan) {
@@ -262,15 +306,16 @@ enum ForkAppZipImport {
     }
 
     private static func make(_ part: Part, executable: String, bundle: String, org: String, shared: [Part],
-                             into projectsURL: URL, notes: inout [String]) throws -> NXProject {
+                             into projectsURL: URL, existing: NXProject? = nil, notes: inout [String]) throws -> NXProject {
         let fm = FileManager.default
-        guard let project = NXProject.createProject(at: projectsURL, withName: executable, withOrganizationIdentifier: org,
+        guard let project = existing ?? NXProject.createProject(at: projectsURL, withName: executable, withOrganizationIdentifier: org,
                                                     withBundleIdentifier: bundle, withSchemeKind: .app,
                                                     withLanguageKind: .swift, withInterfaceKind: .swiftUI) else {
             throw ImportError.creationFailed(part.name)
         }
+        let replacing = existing != nil
         let root = project.url as URL
-        /* the template's Swift files would clash with the imported @main */
+        /* the template's Swift files (or the old version's) would clash with the imported @main */
         for file in ProjectFileIndex.files(in: root) where file.pathExtension == "swift" {
             try? fm.removeItem(at: file)
         }
@@ -314,7 +359,7 @@ enum ForkAppZipImport {
         /* images of the asset catalogs as loose files; the app's icon */
         var iconDone = false
         for catalog in catalogs {
-            if part.kind == .app, !iconDone, let set = SwiftPlaygroundsImporter.appIconSet(in: catalog),
+            if part.kind == .app, !replacing, !iconDone, let set = SwiftPlaygroundsImporter.appIconSet(in: catalog),
                let image = SwiftPlaygroundsImporter.largestImage(in: set) {
                 iconDone = (try? ForkAppIcon.install(image, in: project)) != nil
             }
@@ -349,6 +394,11 @@ enum ForkAppZipImport {
         case .shared:
             break
         }
+        /* 1.1: replacing: the keys it had stay, the zip's are updated */
+        if replacing {
+            let old = readPlist(root.appendingPathComponent("Info-extra.plist"))
+            extra = old.merging(extra) { _, new in new }
+        }
         if !extra.isEmpty {
             let data = try PropertyListSerialization.data(fromPropertyList: extra, format: .xml, options: 0)
             try data.write(to: root.appendingPathComponent("Info-extra.plist"), options: .atomic)
@@ -359,7 +409,9 @@ enum ForkAppZipImport {
             let data = try PropertyListSerialization.data(fromPropertyList: cleanEntitlements, format: .xml, options: 0)
             try data.write(to: root.appendingPathComponent("Config/AppEntitlements.plist"), options: .atomic)
         }
-        SwiftPlaygroundsImporter.updateProjectConfig(project, displayName: display, displayVersion: version, bundleVersion: build)
+        /* 1.1: a replaced project keeps its name */
+        SwiftPlaygroundsImporter.updateProjectConfig(project, displayName: replacing ? (project.projectConfig.displayName ?? display) : display,
+                                                     displayVersion: version, bundleVersion: build)
         _ = project.reload()
         return project
     }
@@ -471,19 +523,33 @@ extension ContentViewController {
         alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in ForkAppZipImport.discard(plan) })
         alert.addAction(UIAlertAction(title: "Import", style: .default) { [weak self] _ in
             guard let self else { return }
+            /* 1.1: projects with the same name: replace them, keep both, or stop */
+            let conflicts = ForkAppZipImport.conflicts(plan)
+            guard !conflicts.isEmpty else { self.forkRunAppZipImport(plan, replace: false); return }
+            let names = conflicts.map { "• \($0.name)" }.joined(separator: "\n")
+            let ask = UIAlertController(title: conflicts.count == 1 ? "A project with this name exists" : "Projects with these names exist",
+                                        message: names + "\n\nReplace updates them with the zip's files (their Swift files are replaced; Config, bundle ID, name, icon and extensions stay). Keep Both creates new ones.",
+                                        preferredStyle: .alert)
+            ask.addAction(UIAlertAction(title: "Replace", style: .destructive) { _ in self.forkRunAppZipImport(plan, replace: true) })
+            ask.addAction(UIAlertAction(title: "Keep Both", style: .default) { _ in self.forkRunAppZipImport(plan, replace: false) })
+            ask.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in ForkAppZipImport.discard(plan) })
+            DispatchQueue.main.async { self.present(ask, animated: true) }
+        })
+        present(alert, animated: true)
+    }
+
+    private func forkRunAppZipImport(_ plan: ForkAppZipImport.Plan, replace: Bool) {
             do {
-                let result = try ForkAppZipImport.run(plan)
+                let result = try ForkAppZipImport.run(plan, replace: replace)
                 ForkProjectIconLookup.clear()
                 self.reloadProjectsFromDisk()
                 let names = result.projects.map { $0.projectConfig.displayName ?? $0.projectConfig.executable ?? "" }.joined(separator: ", ")
-                var text = "Created: \(names)."
+                var text = (replace ? "Imported into: " : "Created: ") + "\(names)."
                 if result.projects.count > 1 { text += "\n\nThe extensions are on in the app's Export › Extensions." }
                 if !result.notes.isEmpty { text += "\n\n" + result.notes.joined(separator: "\n") }
                 self.forkGitHubAlert("Imported", text)
             } catch {
                 NXAlertDiagnosticPresenter.notifyUser(with: .error, withMessage: error.localizedDescription, withDelay: 0.0)
             }
-        })
-        present(alert, animated: true)
     }
 }
