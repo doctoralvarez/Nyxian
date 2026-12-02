@@ -1,6 +1,11 @@
 /*
- Fork doctoralvarez/Nyxian — version 1.3.0
+ Fork doctoralvarez/Nyxian — version 1.3.1
  Changelog:
+  - 1.3.1 (2026-12-01): folders whose name ends in a version
+    ("MiAnalisis_v2.17.2", from the zips inside the zip) were taken for
+    bundles ("extension" 2) and skipped, so a zip of several app zips became
+    one project. Only bundle-like folders (.xcassets, .xcodeproj, .lproj…)
+    are skipped now.
   - 1.3.0 (2026-12-01): several apps in one zip. Zips inside the zip are
     opened too, and every app found (a zip or folder of its own, or app
     folders side by side) is imported with its own widget and Share
@@ -92,6 +97,15 @@ enum ForkAppZipImport {
         return FileManager.default.fileExists(atPath: url.path, isDirectory: &dir) && dir.boolValue
     }
 
+    /// 1.3.1: a folder of files, not a bundle-like one (Assets.xcassets, X.xcodeproj…). Its "extension"
+    /// is not looked at otherwise: "MiAnalisis_v2.17.2" has the extension "2" and is still a folder
+    private static let bundleExtensions: Set<String> = ["xcassets", "xcodeproj", "xcworkspace", "app", "appex", "bundle",
+                                                       "framework", "xcframework", "xcdatamodeld", "xcdatamodel", "lproj",
+                                                       "playground", "dSYM", "scnassets", "rcproject"]
+    private static func isPlainFolder(_ url: URL) -> Bool {
+        isDirectory(url) && !bundleExtensions.contains(url.pathExtension)
+    }
+
     private static func visibleItems(_ url: URL) -> [URL] {
         ((try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)) ?? [])
             .filter { !skipped($0) }
@@ -160,7 +174,7 @@ enum ForkAppZipImport {
         var root = url
         while true {
             let items = visibleItems(root)
-            if items.count == 1, isDirectory(items[0]), items[0].pathExtension.isEmpty { root = items[0] } else { break }
+            if items.count == 1, isDirectory(items[0]), isPlainFolder(items[0]) { root = items[0] } else { break }
         }
         return root
     }
@@ -168,7 +182,7 @@ enum ForkAppZipImport {
     /// The subfolders with Swift code, and what each one is
     private static func childParts(_ root: URL) -> [Part] {
         var parts: [Part] = []
-        for folder in visibleItems(root) where isDirectory(folder) && folder.pathExtension.isEmpty {
+        for folder in visibleItems(root) where isPlainFolder(folder) {
             let swift = swiftFiles(in: folder)
             guard !swift.isEmpty else { continue }
             parts.append(Part(folder: folder, name: cleanName(folder.lastPathComponent), kind: classify(folder, swift: swift), swiftCount: swift.count))
@@ -192,7 +206,7 @@ enum ForkAppZipImport {
     /// 1.3: every app under `root`, each with its extensions and shared code
     private static func plans(in root: URL, name: String, notes: inout [String]) -> [Plan] {
         let loose = hasLooseSwift(root)
-        let children = visibleItems(root).filter { isDirectory($0) && $0.pathExtension.isEmpty && !swiftFiles(in: $0).isEmpty }
+        let children = visibleItems(root).filter { isPlainFolder($0) && !swiftFiles(in: $0).isEmpty }
         let groups = loose ? [] : children.filter { isGroup($0) }
         if !groups.isEmpty {
             /* app projects side by side (folders, or zips that were opened) */

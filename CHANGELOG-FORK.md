@@ -5,6 +5,15 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.13.1 — 2026-12-01
+
+- Import App from Zip: a zip of app zips ("PM_… MA_… MM_….zip") became one
+  project. The folders made from the inner zips end in a version
+  ("MiAnalisis_v2.17.2"), which looked like a file extension ("2"), so they
+  were skipped as bundles. Only bundle-like folders (.xcassets, .xcodeproj,
+  .lproj…) are skipped now: each inner zip is its own app project, with its
+  widget and Share extension.
+
 ## 2.13.0 — 2026-12-01
 
 - Import App from Zip: **several apps in one zip**. Zips inside the zip are
