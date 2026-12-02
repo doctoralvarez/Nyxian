@@ -5,6 +5,16 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.13.0 — 2026-12-01
+
+- Import App from Zip: **several apps in one zip**. Zips inside the zip are
+  opened too (two levels), and every app found — a zip or folder of its own,
+  or app folders side by side — is imported with its own widget and Share
+  extension (matched to the app whose name they start with). The summary
+  groups the projects by app, Replace / Keep Both applies to each project
+  that already exists, and an app that fails does not stop the others (the
+  result says which one and why).
+
 ## 2.12.3 — 2026-12-01
 
 - Import App from Zip: when the app's Swift files came inside one more folder

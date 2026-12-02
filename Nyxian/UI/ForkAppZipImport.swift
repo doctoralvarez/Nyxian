@@ -1,6 +1,12 @@
 /*
- Fork doctoralvarez/Nyxian — version 1.2.1
+ Fork doctoralvarez/Nyxian — version 1.3.0
  Changelog:
+  - 1.3.0 (2026-12-01): several apps in one zip. Zips inside the zip are
+    opened too, and every app found (a zip or folder of its own, or app
+    folders side by side) is imported with its own widget and Share
+    extension (matched by name to their app); the summary groups them by
+    app, Replace / Keep Both applies to each, and an app that fails does not
+    stop the others.
   - 1.2.1 (2026-12-01): the Swift files go to the project's root: a folder
     that wraps all of them (e.g. "EZStats/" inside the app's folder) is left
     out of their paths, and out of the resources' paths. A zipped Nyxian
@@ -45,10 +51,16 @@ enum ForkAppZipImport {
     }
 
     struct Plan {
-        let temp: URL
         let root: URL
         /// one app (the whole zip) or an app plus extensions and shared code
         var parts: [Part]
+        var notes: [String]
+    }
+
+    /// 1.3: every app found in the zip (its own zips included)
+    struct Batch {
+        let temp: URL
+        var plans: [Plan]
         var notes: [String]
     }
 
@@ -109,7 +121,7 @@ enum ForkAppZipImport {
 
     // MARK: what the zip holds
 
-    static func analyze(zip: URL) throws -> Plan {
+    static func analyze(zip: URL) throws -> Batch {
         let fm = FileManager.default
         let temp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("AppZip-\(UUID().uuidString)")
         try fm.createDirectory(at: temp, withIntermediateDirectories: true)
@@ -117,65 +129,136 @@ enum ForkAppZipImport {
             try? fm.removeItem(at: temp)
             throw ImportError.unreadable
         }
-        /* a folder that only wraps another one */
-        var root = temp
-        while true {
-            let items = visibleItems(root)
-            if items.count == 1, isDirectory(items[0]), items[0].pathExtension.isEmpty { root = items[0] } else { break }
+        /* 1.3: the zips inside (two levels): each one becomes a folder with its name */
+        for _ in 0..<2 {
+            let inner = files(in: temp).filter { $0.pathExtension.lowercased() == "zip" }
+            if inner.isEmpty { break }
+            for z in inner {
+                var dest = z.deletingPathExtension()
+                if fm.fileExists(atPath: dest.path) { dest = dest.deletingLastPathComponent().appendingPathComponent(dest.lastPathComponent + "-zip") }
+                try? fm.createDirectory(at: dest, withIntermediateDirectories: true)
+                if unzipArchiveAtPath(z.path, dest.path) { try? fm.removeItem(at: z) } else { try? fm.removeItem(at: dest) }
+            }
         }
+        let root = unwrap(temp)
         guard !swiftFiles(in: root).isEmpty else {
             try? fm.removeItem(at: temp)
             throw ImportError.noSwift
         }
         var notes: [String] = []
         let rootName = cleanName(root == temp ? zip.deletingPathExtension().lastPathComponent : root.lastPathComponent)
+        let found = plans(in: root, name: rootName, notes: &notes)
+        guard !found.isEmpty else {
+            try? fm.removeItem(at: temp)
+            throw ImportError.noApp
+        }
+        return Batch(temp: temp, plans: found, notes: notes)
+    }
 
-        /* the folders with Swift code, and what each one is */
-        let looseSwift = visibleItems(root).contains { $0.pathExtension == "swift" }
+    /// a folder that only wraps another one
+    private static func unwrap(_ url: URL) -> URL {
+        var root = url
+        while true {
+            let items = visibleItems(root)
+            if items.count == 1, isDirectory(items[0]), items[0].pathExtension.isEmpty { root = items[0] } else { break }
+        }
+        return root
+    }
+
+    /// The subfolders with Swift code, and what each one is
+    private static func childParts(_ root: URL) -> [Part] {
         var parts: [Part] = []
         for folder in visibleItems(root) where isDirectory(folder) && folder.pathExtension.isEmpty {
             let swift = swiftFiles(in: folder)
             guard !swift.isEmpty else { continue }
             parts.append(Part(folder: folder, name: cleanName(folder.lastPathComponent), kind: classify(folder, swift: swift), swiftCount: swift.count))
         }
-        let entries = parts.filter { $0.kind != .shared }
-        let apps = entries.filter { $0.kind == .app }
-        if looseSwift || entries.count <= 1 || apps.isEmpty {
-            /* one app: the whole zip (its folders are its own groups of code) */
-            if !looseSwift && apps.isEmpty && entries.count > 1 {
-                try? fm.removeItem(at: temp)
-                throw ImportError.noApp
+        return parts
+    }
+
+    private static func hasLooseSwift(_ root: URL) -> Bool {
+        visibleItems(root).contains { $0.pathExtension == "swift" }
+    }
+
+    /// 1.3: a folder that is a whole app project: an app folder next to its widget / Share (or another app) folder
+    private static func isGroup(_ folder: URL) -> Bool {
+        let inner = unwrap(folder)
+        if hasLooseSwift(inner) { return false }
+        let kids = childParts(inner)
+        let entries = kids.filter { $0.kind != .shared }
+        return kids.contains { $0.kind == .app } && entries.count >= 2
+    }
+
+    /// 1.3: every app under `root`, each with its extensions and shared code
+    private static func plans(in root: URL, name: String, notes: inout [String]) -> [Plan] {
+        let loose = hasLooseSwift(root)
+        let children = visibleItems(root).filter { isDirectory($0) && $0.pathExtension.isEmpty && !swiftFiles(in: $0).isEmpty }
+        let groups = loose ? [] : children.filter { isGroup($0) }
+        if !groups.isEmpty {
+            /* app projects side by side (folders, or zips that were opened) */
+            var out: [Plan] = []
+            for g in groups {
+                let inner = unwrap(g)
+                out += plans(in: inner, name: cleanName(g.lastPathComponent), notes: &notes)
             }
-            let count = swiftFiles(in: root).count
-            return Plan(temp: temp, root: root, parts: [Part(folder: root, name: rootName, kind: .app, swiftCount: count)], notes: notes)
-        }
-        /* several apps: the main one is the one the others are named after, else the biggest */
-        if apps.count > 1 {
-            let main = apps.max { a, b in
-                let ka = apps.filter { $0.name != a.name && $0.name.hasPrefix(a.name) }.count
-                let kb = apps.filter { $0.name != b.name && $0.name.hasPrefix(b.name) }.count
-                return ka != kb ? ka < kb : a.swiftCount < b.swiftCount
-            }!
-            for i in parts.indices where parts[i].kind == .app && parts[i].name != main.name {
-                notes.append("\"\(parts[i].name)\" also looks like an app; it was left out (only one app per import).")
-            }
-            parts.removeAll { $0.kind == .app && $0.name != main.name }
-        }
-        /* one widget and one Share extension */
-        for kind in [Kind.widget, .share] {
-            let found = parts.filter { $0.kind == kind }
-            if found.count > 1 {
-                for extra in found.dropFirst() { notes.append("\"\(extra.name)\": only one \(kind.rawValue.lowercased()) extension is imported; this one was left out.") }
-                var seen = false
-                parts.removeAll { p in
-                    guard p.kind == kind else { return false }
-                    if !seen { seen = true; return false }
-                    return true
+            let rest = children.filter { c in !groups.contains(c) }
+            for c in rest {
+                let swift = swiftFiles(in: c)
+                let kind = classify(c, swift: swift)
+                if kind == .app {
+                    out.append(Plan(root: c, parts: [Part(folder: c, name: cleanName(c.lastPathComponent), kind: .app, swiftCount: swift.count)], notes: []))
+                } else {
+                    notes.append("\"\(c.lastPathComponent)\" (\(kind.rawValue.lowercased())) is not inside an app's folder; it was left out.")
                 }
             }
+            return out
         }
-        parts.sort { order($0.kind) < order($1.kind) }
-        return Plan(temp: temp, root: root, parts: parts, notes: notes)
+
+        let parts = childParts(root)
+        let entries = parts.filter { $0.kind != .shared }
+        let apps = entries.filter { $0.kind == .app }
+        if loose || entries.count <= 1 || apps.isEmpty {
+            /* one app: the whole folder (its subfolders are its own groups of code) */
+            if !loose && apps.isEmpty && entries.count > 1 {
+                notes.append("\(name): none of its folders has an @main App (or app delegate); it was left out.")
+                return []
+            }
+            return [Plan(root: root, parts: [Part(folder: root, name: name, kind: .app, swiftCount: swiftFiles(in: root).count)], notes: [])]
+        }
+
+        /* one plan per app; each extension goes to the app its name starts with (the only app, else) */
+        var byApp: [String: [Part]] = [:]
+        var planNotes: [String: [String]] = [:]
+        for app in apps { byApp[app.name] = [app] }
+        func owner(_ part: Part) -> String? {
+            let matches = apps.filter { part.name.hasPrefix($0.name) }
+            if let best = matches.max(by: { $0.name.count < $1.name.count }) { return best.name }
+            return apps.count == 1 ? apps[0].name : nil
+        }
+        for part in parts where part.kind == .widget || part.kind == .share {
+            guard let o = owner(part) else {
+                notes.append("\"\(part.name)\" (\(part.kind.rawValue.lowercased())): no app has a name it starts with; it was left out.")
+                continue
+            }
+            if byApp[o]!.contains(where: { $0.kind == part.kind }) {
+                planNotes[o, default: []].append("\"\(part.name)\": only one \(part.kind.rawValue.lowercased()) extension per app is imported; this one was left out.")
+                continue
+            }
+            byApp[o]!.append(part)
+        }
+        for part in parts where part.kind == .shared {
+            if let o = apps.filter({ part.name.hasPrefix($0.name) }).max(by: { $0.name.count < $1.name.count })?.name {
+                byApp[o]!.append(part)
+            } else {
+                /* code no app's name claims: into every app */
+                for app in apps { byApp[app.name]!.append(part) }
+                if apps.count > 1 { notes.append("\"\(part.name)\" (shared code) went into every app.") }
+            }
+        }
+        return apps.map { app in
+            let ps = byApp[app.name]!.sorted { order($0.kind) < order($1.kind) }
+            return Plan(root: root, parts: ps, notes: planNotes[app.name] ?? [])
+        }
     }
 
     /// 1.2: "EZStats_v2.18.2" → "EZStats": no version, copy number or branch at the end of the name
@@ -238,23 +321,33 @@ enum ForkAppZipImport {
         return .shared
     }
 
-    static func summary(_ plan: Plan) -> String {
+    static func summary(_ batch: Batch) -> String {
         var lines: [String] = []
-        for p in plan.parts {
-            let what: String
-            switch p.kind {
-            case .app: what = "App"
-            case .widget: what = "Widget extension"
-            case .share: what = "Share extension"
-            case .shared: what = "Shared code (copied into each project)"
+        let several = batch.plans.count > 1
+        var projects = 0
+        for plan in batch.plans {
+            if several, let app = plan.parts.first(where: { $0.kind == .app }) {
+                lines.append("▸ \(app.name)")
             }
-            lines.append("• \(what): \(p.name) — \(p.swiftCount) Swift file\(p.swiftCount == 1 ? "" : "s")")
+            for p in plan.parts {
+                let what: String
+                switch p.kind {
+                case .app: what = "App"
+                case .widget: what = "Widget extension"
+                case .share: what = "Share extension"
+                case .shared: what = "Shared code (copied into each project)"
+                }
+                lines.append("• \(what): \(p.name) — \(p.swiftCount) Swift file\(p.swiftCount == 1 ? "" : "s")")
+            }
+            lines.append(contentsOf: plan.notes)
+            if several { lines.append("") }
+            projects += plan.parts.filter { $0.kind != .shared }.count
         }
-        let projects = plan.parts.filter { $0.kind != .shared }.count
-        lines.append("")
+        if !several { lines.append("") }
+        let apps = batch.plans.count
         lines.append(projects == 1 ? "1 project will be created, with its Config and Resources folders."
-                                   : "\(projects) projects will be created, each with its Config and Resources folders; the extensions are turned on in the app's Export › Extensions.")
-        lines.append(contentsOf: plan.notes)
+                     : "\(projects) projects will be created\(apps > 1 ? " (\(apps) apps)" : ""), each with its Config and Resources folders; the extensions are turned on in their app's Export › Extensions.")
+        lines.append(contentsOf: batch.notes)
         return lines.joined(separator: "\n")
     }
 
@@ -288,9 +381,11 @@ enum ForkAppZipImport {
     }
 
     /// 1.1: the projects of this zip that already exist (by part name)
-    static func conflicts(_ plan: Plan) -> [(name: String, project: NXProject)] {
-        executables(plan).compactMap { item in
-            existingProject(executable: item.exe, name: item.part.name).map { (name: item.part.name, project: $0) }
+    static func conflicts(_ batch: Batch) -> [(name: String, project: NXProject)] {
+        batch.plans.flatMap { plan in
+            executables(plan).compactMap { item in
+                existingProject(executable: item.exe, name: item.part.name).map { (name: item.part.name, project: $0) }
+            }
         }
     }
 
@@ -322,15 +417,13 @@ enum ForkAppZipImport {
             ForkPreflight.ensureEncryptionExempt(app)
         } catch {
             for p in created { try? FileManager.default.removeItem(at: p.url as URL) }
-            try? FileManager.default.removeItem(at: plan.temp)
             throw error
         }
-        try? FileManager.default.removeItem(at: plan.temp)
         return (replaced + created, notes)
     }
 
-    static func discard(_ plan: Plan) {
-        try? FileManager.default.removeItem(at: plan.temp)
+    static func discard(_ batch: Batch) {
+        try? FileManager.default.removeItem(at: batch.temp)
     }
 
     /// 1.2.1: the folders every Swift file of `folder` is inside ("EZStats" for EZStats/App.swift, EZStats/Views/A.swift)
@@ -571,44 +664,55 @@ extension ContentViewController {
     }
 
     func forkImportAppZip(_ url: URL) {
-        let plan: ForkAppZipImport.Plan
+        let batch: ForkAppZipImport.Batch
         do {
-            plan = try ForkAppZipImport.analyze(zip: url)
+            batch = try ForkAppZipImport.analyze(zip: url)
         } catch {
             NXAlertDiagnosticPresenter.notifyUser(with: .error, withMessage: error.localizedDescription, withDelay: 0.0)
             return
         }
-        let alert = UIAlertController(title: "Import App from Zip", message: ForkAppZipImport.summary(plan), preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in ForkAppZipImport.discard(plan) })
+        let alert = UIAlertController(title: "Import App from Zip", message: ForkAppZipImport.summary(batch), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in ForkAppZipImport.discard(batch) })
         alert.addAction(UIAlertAction(title: "Import", style: .default) { [weak self] _ in
             guard let self else { return }
             /* 1.1: projects with the same name: replace them, keep both, or stop */
-            let conflicts = ForkAppZipImport.conflicts(plan)
-            guard !conflicts.isEmpty else { self.forkRunAppZipImport(plan, replace: false); return }
+            let conflicts = ForkAppZipImport.conflicts(batch)
+            guard !conflicts.isEmpty else { self.forkRunAppZipImport(batch, replace: false); return }
             let names = conflicts.map { "• \($0.name)" }.joined(separator: "\n")
             let ask = UIAlertController(title: conflicts.count == 1 ? "A project with this name exists" : "Projects with these names exist",
                                         message: names + "\n\nReplace updates them with the zip's files (their Swift files are replaced; Config, bundle ID, name, icon and extensions stay). Keep Both creates new ones.",
                                         preferredStyle: .alert)
-            ask.addAction(UIAlertAction(title: "Replace", style: .destructive) { _ in self.forkRunAppZipImport(plan, replace: true) })
-            ask.addAction(UIAlertAction(title: "Keep Both", style: .default) { _ in self.forkRunAppZipImport(plan, replace: false) })
-            ask.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in ForkAppZipImport.discard(plan) })
+            ask.addAction(UIAlertAction(title: "Replace", style: .destructive) { _ in self.forkRunAppZipImport(batch, replace: true) })
+            ask.addAction(UIAlertAction(title: "Keep Both", style: .default) { _ in self.forkRunAppZipImport(batch, replace: false) })
+            ask.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in ForkAppZipImport.discard(batch) })
             DispatchQueue.main.async { self.present(ask, animated: true) }
         })
         present(alert, animated: true)
     }
 
-    private func forkRunAppZipImport(_ plan: ForkAppZipImport.Plan, replace: Bool) {
+    /// 1.3: every app of the zip; one that fails does not stop the others
+    private func forkRunAppZipImport(_ batch: ForkAppZipImport.Batch, replace: Bool) {
+        var done: [NXProject] = []
+        var notes: [String] = batch.notes
+        var failures: [String] = []
+        for plan in batch.plans {
+            let appName = plan.parts.first(where: { $0.kind == .app })?.name ?? "app"
             do {
                 let result = try ForkAppZipImport.run(plan, replace: replace)
-                ForkProjectIconLookup.clear()
-                self.reloadProjectsFromDisk()
-                let names = result.projects.map { $0.projectConfig.displayName ?? $0.projectConfig.executable ?? "" }.joined(separator: ", ")
-                var text = (replace ? "Imported into: " : "Created: ") + "\(names)."
-                if result.projects.count > 1 { text += "\n\nThe extensions are on in the app's Export › Extensions." }
-                if !result.notes.isEmpty { text += "\n\n" + result.notes.joined(separator: "\n") }
-                self.forkGitHubAlert("Imported", text)
+                done += result.projects
+                notes += result.notes
             } catch {
-                NXAlertDiagnosticPresenter.notifyUser(with: .error, withMessage: error.localizedDescription, withDelay: 0.0)
+                failures.append("\(appName): \(error.localizedDescription)")
             }
+        }
+        ForkAppZipImport.discard(batch)
+        ForkProjectIconLookup.clear()
+        self.reloadProjectsFromDisk()
+        let names = done.map { $0.projectConfig.displayName ?? $0.projectConfig.executable ?? "" }.joined(separator: ", ")
+        var text = done.isEmpty ? "Nothing was imported." : (replace ? "Imported into: " : "Created: ") + "\(names)."
+        if done.count > 1 { text += "\n\nThe extensions are on in their app's Export › Extensions." }
+        if !failures.isEmpty { text += "\n\nNot imported:\n" + failures.joined(separator: "\n") }
+        if !notes.isEmpty { text += "\n\n" + notes.joined(separator: "\n") }
+        self.forkGitHubAlert(failures.isEmpty ? "Imported" : "Imported (with problems)", text)
     }
 }
