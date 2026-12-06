@@ -1,6 +1,9 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 1.1.0
+# Fork doctoralvarez/Nyxian — version 1.1.1
 # Changelog:
+#  - 1.1.1 (2026-12-06): when the release check failed for a moment, creating
+#    the release failed ("Release.tag_name already exists") and the asset was
+#    not saved (2.14.1's IPA with the certificate); now it goes on.
 #  - 1.1.0 (2026-11-09): restore-like TAG 'PATTERN': the newest asset matching a
 #    pattern (a toolchain built with another Xcode, when the exact one is missing).
 #  - 1.0.0 (2026-11-09): keeps big build pieces (the LLVM/Swift toolchain, the
@@ -48,8 +51,10 @@ case "$command" in
       tar -czf "$work/$name" "$@"
     fi
     size=$(wc -c < "$work/$name" | tr -d ' ')
+    # 1.1.1: a "view" that failed for a moment made "create" fail with "tag already exists": tolerated
     gh release view "$tag" -R "$repo" >/dev/null 2>&1 || \
-      gh release create "$tag" -R "$repo" --title "$tag" --notes "Backups made by doctoralvarez/Nyxian's CI (tools/fork/backup_asset.sh). Private, personal use." >/dev/null
+      gh release create "$tag" -R "$repo" --title "$tag" --notes "Backups made by doctoralvarez/Nyxian's CI (tools/fork/backup_asset.sh). Private, personal use." >/dev/null 2>&1 || \
+      { sleep 5; gh release view "$tag" -R "$repo" >/dev/null; }
     if [ "$size" -gt 1990000000 ]; then
       (cd "$work" && split -b "$part_size" -d -a 2 "$name" "$name.part")
       rm "$work/$name"
