@@ -21,8 +21,10 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.5.0
+ Fork doctoralvarez/Nyxian — version 1.5.1
  Changelog:
+  - 1.5.1 (2026-12-06): turning Swift in Batches on tries them again after
+    they failed on this device.
   - 1.5.0 (2026-12-06): Speed: Swift in Batches, Compile on Save and Warn
     About Slow Code.
   - 1.4.0 (2026-11-28): "Build Live Activity" under Features: the progress of
@@ -144,6 +146,8 @@ class ToolChainViewController: NXUITableViewController {
             case 3:
                 cell = tableView.dequeueReusableCell(withIdentifier: ToggleTableCell.reuseIdentifier, for: indexPath) as! ToggleTableCell
                 (cell as! ToggleTableCell).configure(title: "Swift in Batches", key: ForkSwiftBatch.key, defaultValue: true)
+                /* 1.5.1: turning it on tries batches again after they failed here */
+                (cell as! ToggleTableCell).callback = { on in if on { UserDefaults.standard.removeObject(forKey: ForkSwiftBatch.failedKey) } }
             case 4:
                 cell = tableView.dequeueReusableCell(withIdentifier: ToggleTableCell.reuseIdentifier, for: indexPath) as! ToggleTableCell
                 (cell as! ToggleTableCell).configure(title: "Compile on Save", key: ForkCompileOnSave.key, defaultValue: true)

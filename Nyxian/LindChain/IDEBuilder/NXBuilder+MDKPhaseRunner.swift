@@ -21,8 +21,12 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.5.0
+ Fork doctoralvarez/Nyxian — version 1.5.1
  Changelog:
+  - 1.5.1 (2026-12-06): a Swift batch that fails without an error in the code
+    is run once more here to show what the compiler printed, then its files
+    are compiled one by one (the build goes on) and batches stay off on this
+    device until Settings › Toolchain › Swift in Batches is turned on again.
   - 1.5.0 (2026-12-06): a Swift batch (several primary files in one run):
     the issues of each of its files are cleared and shown on that file.
   - 1.4.0 (2026-11-29): several builds at once (parallel .ipa exports): each
@@ -55,7 +59,7 @@ extension NXBuilder: MDKPhaseRunnerDelegate {
         
         let jobStart = CFAbsoluteTimeGetCurrent()
         defer { self.forkTimer?.job(ForkBuildTimer.kind(of: job), start: jobStart, end: CFAbsoluteTimeGetCurrent()) }
-        let ok: Bool
+        var ok: Bool
         if self.useRemoteServiceIfAvailable,
             let remoteCompiler = self.remoteCompiler,
             !NXRemoteCompiler.hostInBackground() {
@@ -76,6 +80,31 @@ extension NXBuilder: MDKPhaseRunnerDelegate {
             ok = job.execute(withOutDiagnostics: &localDiags, withOutMainSource: &localSource)
         }
 
+        /* fork 1.5.1: a batch that failed without an error in the code: file by file instead */
+        if !ok, job.type == .swiftCompiler, ForkSwiftBatch.primaries(of: job).count > 1,
+           !((localDiags as? [MDKDiagnostic]) ?? []).contains(where: { $0.level == .error || $0.level == .fatal }),
+           let singles = ForkSwiftBatch.originalJobs(of: job) {
+            var printed = ""
+            _ = ForkStderrCapture.run(into: &printed) {
+                var d: NSArray?
+                var m: NSString?
+                return job.execute(withOutDiagnostics: &d, withOutMainSource: &m)
+            }
+            UserDefaults.standard.set(true, forKey: ForkSwiftBatch.failedKey)
+            let reason = printed.trimmingCharacters(in: .whitespacesAndNewlines)
+            self.database.addMessage(message: "Swift in Batches failed on this device\(reason.isEmpty ? "" : " (" + String(reason.prefix(600)) + ")"); its files were compiled one by one instead, and batches are off until Settings › Toolchain › Swift in Batches is turned on again.", severity: .warning)
+            var merged: [MDKDiagnostic] = []
+            var allOK = true
+            for single in singles {
+                var d: NSArray?
+                var m: NSString?
+                let one = single.execute(withOutDiagnostics: &d, withOutMainSource: &m)
+                allOK = allOK && one
+                merged += (d as? [MDKDiagnostic]) ?? []
+            }
+            ok = allOK
+            localDiags = merged as NSArray
+        }
         if let diags = localDiags {
             diagnostics?.pointee = diags
         }

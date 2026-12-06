@@ -5,6 +5,18 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.14.1 — 2026-12-06
+
+- Swift in Batches failed at once ("The Swift compile step for … stopped
+  without a message", Mi Manuscrito): when a job runs, its input files and
+  output file are added to its arguments, and the batch job had them set, so
+  every file and the first object file were given twice. A batch job now
+  carries everything in its arguments only, like the driver's own Swift jobs.
+- Safety net: a batch that still fails without an error in the code is
+  compiled again file by file at once (the build goes on), what the
+  compiler printed is shown in Issues, and batches stay off on this device
+  until Settings › Toolchain › Swift in Batches is turned on again.
+
 ## 2.14.0 — 2026-12-06
 
 Faster builds and exports (Settings › Toolchain › Speed):

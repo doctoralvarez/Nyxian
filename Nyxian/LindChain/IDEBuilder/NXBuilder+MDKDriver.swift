@@ -21,8 +21,18 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 2.5.0
+ Fork doctoralvarez/Nyxian — version 2.5.1
  Changelog:
+  - 2.5.1 (2026-12-06): batches failed at once ("stopped without a message"):
+    a job's input files and output file are added to its arguments when it
+    runs, and the batch job had them set (Swift jobs keep everything in their
+    arguments), so every file and the first object file were given twice.
+    A batch job now has none, as the driver's own Swift jobs. Also: a batch
+    that fails without an error in the code
+    (Mi Manuscrito: "stopped without a message") is compiled again file by
+    file at once, so the build goes on; what the compiler printed is shown
+    in Issues, and Swift in Batches stays off on this device until it is
+    turned on again in Settings.
   - 2.5.0 (2026-12-06): Swift in batches (Settings › Toolchain › Speed, on by
     default), as Xcode does: instead of one compiler run per Swift file, in
     which every other file of the project is read and checked again, the
@@ -505,7 +515,21 @@ extension NXBuilder {
 /// several primary files (-primary-file … -o … for each), as Xcode's batch mode.
 enum ForkSwiftBatch {
     static let key = "fork.build.swiftBatch"
-    static var on: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
+    /// 2.5.1: a batch failed here without an error in the code: off until the option is turned on again
+    static let failedKey = "fork.build.swiftBatchFailed"
+    static var on: Bool {
+        (UserDefaults.standard.object(forKey: key) as? Bool ?? true) && !UserDefaults.standard.bool(forKey: failedKey)
+    }
+
+    /// 2.5.1: the file-by-file jobs each batch was made of (by its first object file)
+    private static var originals: [String: [MDKJob]] = [:]
+    private static var originalsLock = os_unfair_lock()
+
+    static func originalJobs(of batch: MDKJob) -> [MDKJob]? {
+        guard let key = ForkBuildSpeed.swiftJobFiles(batch).outputs.first else { return nil }
+        os_unfair_lock_lock(&originalsLock); defer { os_unfair_lock_unlock(&originalsLock) }
+        return originals[key]
+    }
 
     /// the threads a build gets now (shared by the builds running at once)
     static var threadsNow: Int {
@@ -575,6 +599,12 @@ enum ForkSwiftBatch {
             }
             for bin in bins where !bin.isEmpty {
                 guard let made = make(bin) else { continue }
+                if bin.count > 1, let key = ForkBuildSpeed.swiftJobFiles(made).outputs.first {
+                    let singles = bin.sorted { $0.index < $1.index }.map { $0.job }
+                    os_unfair_lock_lock(&originalsLock)
+                    originals[key] = singles
+                    os_unfair_lock_unlock(&originalsLock)
+                }
                 let first = bin.map { $0.index }.min()!
                 replacement[first] = made
                 for s in bin where s.index != first { dropped.insert(s.index) }
@@ -617,9 +647,8 @@ enum ForkSwiftBatch {
         }
         guard primariesInOrder.count == bin.count else { return nil }
         for p in primariesInOrder { args.append("-o"); args.append(outputs[p]!) }
-        let inputs = primariesInOrder.map { URL(fileURLWithPath: $0) }
-        return MDKJob(type: .swiftCompiler, withArguments: args, withInputFileURLs: inputs,
-                      withOutputFileURL: URL(fileURLWithPath: outputs[primariesInOrder[0]]!))
+        /* no input / output URLs: they would be added to the arguments a second time when it runs */
+        return MDKJob(type: .swiftCompiler, withArguments: args, withInputFileURLs: nil, withOutputFileURL: nil)
     }
 
     /// the primary files of a Swift job (several in a batch)
