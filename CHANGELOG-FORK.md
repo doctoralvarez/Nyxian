@@ -5,6 +5,32 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.14.0 — 2026-12-06
+
+Faster builds and exports (Settings › Toolchain › Speed):
+
+- **Swift in batches** (on by default), as Xcode does: the Swift files to
+  compile are split into one batch per thread, and each batch is a single
+  compiler run with several primary files, instead of one run per file in
+  which every other file of the project is read and checked again. Issues
+  still show on their own file; incremental builds batch the changed files.
+- **Export with nothing changed**: every file of the app and of its
+  embedded extensions (size and date), the flags and this Nyxian's build are
+  compared with those of the last good .ipa; only if all match is that .ipa
+  handed over at once. Any change builds as usual.
+- An embedded **widget / Share extension that did not change is not compiled
+  again**: its last bundle is used, signed for the app as before.
+- **The .ipa is written faster** (fastest deflate level: slightly bigger).
+- **Compile on Save** (on by default; not in Low Power Mode or when the
+  device is hot): a few seconds after you save a Swift file, what changed is
+  compiled in the background, so Run / Export have less left to do; they
+  wait for it and go on from there (one build of a project at a time).
+- **Warn About Slow Code** (off by default): functions and expressions that
+  take the compiler more than 300 ms become warnings in Issues.
+- **Mis ipas**: every exported .ipa is also kept in Nyxian's folder ›
+  "Mis ipas" (Files app) as "<App>_<version>.ipa", in case its share sheet
+  was closed or never seen.
+
 ## 2.13.1 — 2026-12-01
 
 - Import App from Zip: a zip of app zips ("PM_… MA_… MM_….zip") became one

@@ -21,8 +21,10 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.4.0
+ Fork doctoralvarez/Nyxian — version 1.5.0
  Changelog:
+  - 1.5.0 (2026-12-06): Speed: Swift in Batches, Compile on Save and Warn
+    About Slow Code.
   - 1.4.0 (2026-11-28): "Build Live Activity" under Features: the progress of
     a Run, Export (.ipa) or Build on the lock screen and in the Dynamic
     Island (on by default; the Nyxian Build widget always follows builds).
@@ -65,7 +67,7 @@ class ToolChainViewController: NXUITableViewController {
     
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         if section == 0 { return 2 }      /* fork 1.4.0: Build Live Activity */
-        if section == 4 { return 3 }
+        if section == 4 { return 6 }      /* fork 1.5.0: batches, compile on save, slow code */
         if section == 5 { return 1 + ForkWheelBuilder.Kind.allCases.count }
         return (section == 3) ? 2 : 1
     }
@@ -139,6 +141,15 @@ class ToolChainViewController: NXUITableViewController {
                 /* choosing again tries One Pass again after it failed here */
                 picker.callback = { _ in UserDefaults.standard.removeObject(forKey: ForkBuildSpeed.onePassFailedKey) }
                 cell = picker
+            case 3:
+                cell = tableView.dequeueReusableCell(withIdentifier: ToggleTableCell.reuseIdentifier, for: indexPath) as! ToggleTableCell
+                (cell as! ToggleTableCell).configure(title: "Swift in Batches", key: ForkSwiftBatch.key, defaultValue: true)
+            case 4:
+                cell = tableView.dequeueReusableCell(withIdentifier: ToggleTableCell.reuseIdentifier, for: indexPath) as! ToggleTableCell
+                (cell as! ToggleTableCell).configure(title: "Compile on Save", key: ForkCompileOnSave.key, defaultValue: true)
+            case 5:
+                cell = tableView.dequeueReusableCell(withIdentifier: ToggleTableCell.reuseIdentifier, for: indexPath) as! ToggleTableCell
+                (cell as! ToggleTableCell).configure(title: "Warn About Slow Code", key: "fork.build.slowCodeWarnings", defaultValue: false)
             default:
                 cell = tableView.dequeueReusableCell(withIdentifier: ToggleTableCell.reuseIdentifier, for: indexPath) as! ToggleTableCell
                 (cell as! ToggleTableCell).configure(title: "All Cores with More Memory", key: ForkBuildSpeed.allCoresKey, defaultValue: true)
@@ -207,7 +218,7 @@ enum ForkBuildSpeedFooter {
             : "Now: normal memory, builds use \(ForkBuildSpeed.threads) threads (\(cores))."
         let failed = UserDefaults.standard.bool(forKey: ForkBuildSpeed.onePassFailedKey)
             ? " One Pass failed here once, so Automatic leaves it off; choose an option to try it again." : ""
-        return "Swift in One Pass compiles all Swift files of a project in a single run (whole module): SwiftUI and the other frameworks are loaded, and the code is checked, once instead of once per file. With Incremental Build on, only the Swift files that changed are compiled again when the change is inside bodies (a view's body, a function), which is faster for edit and run, so Automatic leaves One Pass off then; with Incremental Build off it turns One Pass on with Increased Memory Limit (or 4 GB or more) and two or more Swift files. Run with nothing changed opens the installed app at once. If a one-pass build fails without an error in the code, it is compiled file by file at once. All Cores uses the efficiency cores too when there is more memory. Changing these compiles the project again once. " + now + failed
+        return "Swift in One Pass compiles all Swift files of a project in a single run (whole module): SwiftUI and the other frameworks are loaded, and the code is checked, once instead of once per file. With Incremental Build on, only the Swift files that changed are compiled again when the change is inside bodies (a view's body, a function), which is faster for edit and run, so Automatic leaves One Pass off then; with Incremental Build off it turns One Pass on with Increased Memory Limit (or 4 GB or more) and two or more Swift files. Run with nothing changed opens the installed app at once. If a one-pass build fails without an error in the code, it is compiled file by file at once. All Cores uses the efficiency cores too when there is more memory. Swift in Batches compiles the Swift files in one compiler run per thread, as Xcode does, instead of one run per file in which every other file is read again. Compile on Save compiles what changed a few seconds after you save a Swift file (not in Low Power Mode or when the device is hot), so Run and Export have less to do. Export with nothing changed hands over the last .ipa at once, an unchanged widget or Share extension is not compiled again, and every .ipa is also kept in Nyxian's folder › Mis ipas. Warn About Slow Code reports the functions and expressions that take the compiler more than 300 ms. Changing these compiles the project again once. " + now + failed
     }
 }
 

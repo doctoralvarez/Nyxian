@@ -21,8 +21,16 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 2.4.0
+ Fork doctoralvarez/Nyxian — version 2.5.0
  Changelog:
+  - 2.5.0 (2026-12-06): Swift in batches (Settings › Toolchain › Speed, on by
+    default), as Xcode does: instead of one compiler run per Swift file, in
+    which every other file of the project is read and checked again, the
+    files to compile are split into one batch per thread and each batch is a
+    single compiler run with several primary files (and their object files).
+    Only jobs that are identical but for their primary file and object file
+    are joined; anything else runs as before. Incremental builds batch the
+    files that changed.
   - 2.4.0 (2026-11-29): the "what was compiled" lists are kept per project,
     so several builds at once (parallel .ipa exports) do not mix them.
   - 2.3.0 (2026-11-16): only the Swift files that changed are compiled again
@@ -93,15 +101,19 @@ extension NXBuilder: MDKDriverDelegate {
                 }
                 /* fork: only the files that changed, when only their bodies did */
                 if let changedOnly = ForkIncrementalSwift.changedOnly(stable, manifestURL: manifest, interfacesURL: interfaces) {
-                    ForkBuildSpeed.beginSwiftCompile(jobs: changedOnly, allJobs: stable, manifestURL: manifest, interfacesURL: interfaces, partial: true)
-                    return changedOnly
+                    /* fork 2.5: in batches, one per thread */
+                    let batched = ForkSwiftBatch.batch(changedOnly, threads: ForkSwiftBatch.threadsNow)
+                    ForkBuildSpeed.beginSwiftCompile(jobs: batched, allJobs: stable, manifestURL: manifest, interfacesURL: interfaces, partial: true)
+                    return batched
                 }
             }
             /* compiling everything: the lists are written again once every Swift job succeeded */
             try? FileManager.default.removeItem(at: manifest)
             try? FileManager.default.removeItem(at: interfaces)
-            ForkBuildSpeed.beginSwiftCompile(jobs: stable, allJobs: stable, manifestURL: manifest, interfacesURL: interfaces, partial: false)
-            return stable
+            /* fork 2.5: in batches, one per thread */
+            let batched = ForkSwiftBatch.batch(stable, threads: ForkSwiftBatch.threadsNow)
+            ForkBuildSpeed.beginSwiftCompile(jobs: batched, allJobs: stable, manifestURL: manifest, interfacesURL: interfaces, partial: false)
+            return batched
         }
         
         // This can now in theory run in parallel ?:3
@@ -484,6 +496,142 @@ extension NXBuilder {
                 try? data.write(to: interfacesURL, options: .atomic)
             }
         }
+    }
+}
+
+// MARK: - fork 2.5: Swift in batches
+
+/// File-by-file Swift jobs joined into one compiler run per thread, each with
+/// several primary files (-primary-file … -o … for each), as Xcode's batch mode.
+enum ForkSwiftBatch {
+    static let key = "fork.build.swiftBatch"
+    static var on: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
+
+    /// the threads a build gets now (shared by the builds running at once)
+    static var threadsNow: Int {
+        let builds = max(1, ForkParallelExport.runningCount + (NXBuilder.builds ? 1 : 0))
+        return max(1, ForkBuildSpeed.threads / builds)
+    }
+
+    private struct Single {
+        let index: Int
+        let job: MDKJob
+        let primary: String
+        let output: String
+        let key: String
+        let size: Int
+    }
+
+    /// one primary file, one -o: what it compiles, where to, and the rest of its arguments
+    private static func single(_ job: MDKJob, index: Int) -> Single? {
+        guard job.type == .swiftCompiler else { return nil }
+        let args = job.baseArguments ?? []
+        var primary: String?
+        var output: String?
+        var rest: [String] = []
+        var i = 0
+        while i < args.count {
+            let a = args[i]
+            if a == "-primary-file", i + 1 < args.count {
+                if primary != nil { return nil }
+                primary = args[i + 1]
+                rest.append(args[i + 1])        /* it stays among the inputs, in its place */
+                i += 2
+                continue
+            }
+            if a == "-o", i + 1 < args.count {
+                if output != nil { return nil }
+                output = args[i + 1]
+                i += 2
+                continue
+            }
+            rest.append(a)
+            i += 1
+        }
+        guard let primary, let output else { return nil }
+        let size = ((try? FileManager.default.attributesOfItem(atPath: primary))?[.size] as? NSNumber)?.intValue ?? 0
+        return Single(index: index, job: job, primary: primary, output: output, key: rest.joined(separator: "\u{1}"), size: size)
+    }
+
+    static func batch(_ jobs: [MDKJob], threads: Int) -> [MDKJob] {
+        guard on, threads >= 1 else { return jobs }
+        var singles: [Single] = []
+        for (i, job) in jobs.enumerated() {
+            if let s = single(job, index: i) { singles.append(s) }
+        }
+        let groups = Dictionary(grouping: singles, by: { $0.key })
+        var replacement: [Int: MDKJob] = [:]     /* the first job of a batch's place gets the batch */
+        var dropped: Set<Int> = []
+        for (_, group) in groups where group.count >= 2 {
+            let count = min(threads, group.count)
+            guard count < group.count else { continue }      /* one file per thread already */
+            /* balanced by size: the biggest file goes to the lightest batch */
+            var bins: [[Single]] = Array(repeating: [], count: count)
+            var load: [Int] = Array(repeating: 0, count: count)
+            for s in group.sorted(by: { $0.size > $1.size }) {
+                let b = load.indices.min(by: { load[$0] < load[$1] })!
+                bins[b].append(s)
+                load[b] += max(s.size, 1)
+            }
+            for bin in bins where !bin.isEmpty {
+                guard let made = make(bin) else { continue }
+                let first = bin.map { $0.index }.min()!
+                replacement[first] = made
+                for s in bin where s.index != first { dropped.insert(s.index) }
+            }
+        }
+        guard !replacement.isEmpty else { return jobs }
+        var out: [MDKJob] = []
+        for (i, job) in jobs.enumerated() {
+            if dropped.contains(i) { continue }
+            out.append(replacement[i] ?? job)
+        }
+        return out
+    }
+
+    /// one compiler run for these files: their -primary-file marks and their -o, in input order
+    private static func make(_ bin: [Single]) -> MDKJob? {
+        guard bin.count >= 2 else { return bin.first?.job }
+        let template = bin[0].job.baseArguments ?? []
+        let outputs = Dictionary(uniqueKeysWithValues: bin.map { ($0.primary, $0.output) })
+        var args: [String] = []
+        var primariesInOrder: [String] = []
+        var i = 0
+        while i < template.count {
+            let a = template[i]
+            if a == "-primary-file", i + 1 < template.count {
+                /* the template's own primary: kept as a primary below if it is in the batch */
+                let file = template[i + 1]
+                if outputs[file] != nil { args.append("-primary-file"); primariesInOrder.append(file) }
+                args.append(file)
+                i += 2
+                continue
+            }
+            if a == "-o", i + 1 < template.count { i += 2; continue }
+            if outputs[a] != nil && !primariesInOrder.contains(a) {
+                args.append("-primary-file")
+                primariesInOrder.append(a)
+            }
+            args.append(a)
+            i += 1
+        }
+        guard primariesInOrder.count == bin.count else { return nil }
+        for p in primariesInOrder { args.append("-o"); args.append(outputs[p]!) }
+        let inputs = primariesInOrder.map { URL(fileURLWithPath: $0) }
+        return MDKJob(type: .swiftCompiler, withArguments: args, withInputFileURLs: inputs,
+                      withOutputFileURL: URL(fileURLWithPath: outputs[primariesInOrder[0]]!))
+    }
+
+    /// the primary files of a Swift job (several in a batch)
+    static func primaries(of job: MDKJob) -> [String] {
+        let args = job.baseArguments ?? []
+        var out: [String] = []
+        var i = 0
+        while i < args.count {
+            if args[i] == "-primary-file", i + 1 < args.count { out.append(args[i + 1]); i += 2; continue }
+            i += 1
+        }
+        return out
     }
 }
 

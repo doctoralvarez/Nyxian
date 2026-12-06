@@ -21,8 +21,11 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.12.0
+ Fork doctoralvarez/Nyxian — version 1.13.0
  Changelog:
+  - 1.13.0 (2026-12-06): Warn About Slow Code (Settings › Toolchain › Speed):
+    functions and expressions that take the compiler more than 300 ms to
+    check are reported as warnings, to split or simplify them.
   - 1.12.0 (2026-11-29): an extension project (NXExtensionPoint) keeps the NSExtension of
     its Info-extra.plist (a Share extension needs its point, principal class
     and activation rule); an app still cannot set it.
@@ -398,6 +401,15 @@ static NSArray<NSString*> *NXForkOverlayImports(NSString *sourceRoot)
             {
                 _compilerFlags = [_compilerFlags arrayByAddingObjectsFromArray:@[@"-Xclang", @"-debug-info-kind=line-tables-only", @"-Xclang", @"-dwarf-version=4"]];
             }
+        }
+        /* fork 1.13.0: Settings › Toolchain › Speed › Warn About Slow Code: the functions and
+           expressions that take the compiler long to check become warnings in Issues */
+        if(_schemeKind != NXProjectSchemeKindKSurfaceKext && _swiftFlags.count > 0 &&
+           [[NSUserDefaults standardUserDefaults] boolForKey:@"fork.build.slowCodeWarnings"] &&
+           ![_swiftFlags containsObject:@"-warn-long-function-bodies=300"])
+        {
+            _swiftFlags = [_swiftFlags arrayByAddingObjectsFromArray:@[@"-Xfrontend", @"-warn-long-function-bodies=300",
+                                                                       @"-Xfrontend", @"-warn-long-expression-type-checking=300"]];
         }
     }
     return reloaded;

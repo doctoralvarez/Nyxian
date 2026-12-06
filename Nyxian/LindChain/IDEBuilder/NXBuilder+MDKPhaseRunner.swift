@@ -21,8 +21,10 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.4.0
+ Fork doctoralvarez/Nyxian — version 1.5.0
  Changelog:
+  - 1.5.0 (2026-12-06): a Swift batch (several primary files in one run):
+    the issues of each of its files are cleared and shown on that file.
   - 1.4.0 (2026-11-29): several builds at once (parallel .ipa exports): each
     times its own jobs and keeps its own Swift lists, and the cores are
     shared between the builds running (fewer threads each, less memory).
@@ -129,6 +131,23 @@ extension NXBuilder: MDKPhaseRunnerDelegate {
             }
             let name = (file as NSString).lastPathComponent
             self.database.addMessage(message: "The \(kind) step for \(name) stopped without a message: the compiler may have crashed or run out of memory.", severity: .error)
+        }
+        /* fork 1.5.0: a batch: each primary file's issues on that file */
+        let batchPrimaries = job.type == .swiftCompiler ? ForkSwiftBatch.primaries(of: job) : []
+        if batchPrimaries.count > 1 {
+            for primary in batchPrimaries { self.database.removeFileDebug(ofPath: primary) }
+            let originals = Dictionary(uniqueKeysWithValues: batchPrimaries.map {
+                ((ForkPreviewStripping.originalPath($0) as NSString).standardizingPath, $0)
+            })
+            let filed = (diagnostics ?? []).filter { !($0.fileSourceLocation?.fileURL.path ?? "").isEmpty }
+            let byFile = Dictionary(grouping: filed) { item -> String in
+                let path = (ForkPreviewStripping.originalPath(item.fileSourceLocation?.fileURL.path ?? "") as NSString).standardizingPath
+                return originals[path] ?? batchPrimaries[0]
+            }
+            for (originator, items) in byFile {
+                self.database.appendDebug(originatorPath: originator, synItems: items)
+            }
+            return
         }
         if let diagnostics = diagnostics,
            let mainSource = mainSource {

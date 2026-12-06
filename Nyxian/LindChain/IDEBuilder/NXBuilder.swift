@@ -21,8 +21,23 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.22.0
+ Fork doctoralvarez/Nyxian — version 1.23.0
  Changelog:
+  - 1.23.0 (2026-12-06): faster exports.
+    * Export with nothing changed: before building, every file of the app and
+      of its embedded extensions (sizes and dates), its flags and this
+      Nyxian's build are compared with those of the last good .ipa; only when
+      all match is that .ipa handed over at once. Any change builds as usual.
+    * An embedded extension (widget, Share) whose files and flags did not
+      change is not compiled again: the bundle it built last is used (signed
+      for this app as before).
+    * Every exported .ipa is also kept in Nyxian's folder › "Mis ipas"
+      (Files app), "<App>_<version>.ipa", so one whose share sheet was closed
+      or never seen is not lost.
+    * Compile on save: a few seconds after you save a Swift file, Nyxian
+      compiles what changed in the background (Settings › Toolchain › Speed),
+      so Run / Export only have the rest to do; a Run or Export waits for it
+      (one build of a project at a time) and goes on from there.
   - 1.22.0 (2026-11-29): an extension that declares its own point in Info-extra.plist
     (NSExtension › NSExtensionPointIdentifier, e.g. com.apple.share-services for
     a Share extension) is embedded with that point instead of the widget's.
@@ -625,6 +640,23 @@ final class NXBuilder: NSObject {
                     return
                 }
                 ForkRunStamp.clear(project)
+                /* fork 1.23: one build of a project at a time (a compile on save may be running) */
+                let projectLock = ForkProjectBuildLock.lock(for: project)
+                projectLock.lock()
+                defer { projectLock.unlock() }
+
+                /* fork 1.23: Export with nothing changed since the last good .ipa: that .ipa, at once */
+                let exportStamp: String? = (buildType == .export && project.projectConfig.schemeKind == .app && builder.incrementalBuild && !builder.projectDirty)
+                    ? ForkExportStamp.compute(project: project, args: builder.argsString) : nil
+                if let exportStamp, ForkExportStamp.reuse(project, stamp: exportStamp) {
+                    builder.database.debugObjects[ForkBuildTimer.title] = nil
+                    builder.database.addMessage(message: "Up to date: nothing changed in the app or its extensions since the last .ipa, so that .ipa was used (no build).", title: ForkBuildTimer.title, severity: .note)
+                    ForkMyIPAs.keep(project)
+                    builder.database.saveDatabase(toPath: project.cacheURL.appendingPathComponent("debug.json").path)
+                    completion(true, nil)
+                    return
+                }
+                ForkExportStamp.clear(project)
                 
                 /* fork: why this build may be slower (Low Power Mode, heat) */
                 ForkDeviceSpeedNotice.report(into: builder.database)
@@ -680,6 +712,11 @@ final class NXBuilder: NSObject {
                 if builder.forkCancelled { result = false }
                 /* fork: what is installed now, for the next Run */
                 if result, buildType == .run, let runStamp { ForkRunStamp.save(project, runStamp) }
+                /* fork 1.23: the .ipa for the next export with nothing changed, and a copy in "Mis ipas" */
+                if result, buildType == .export, project.projectConfig.schemeKind == .app {
+                    if let exportStamp { ForkExportStamp.save(project, exportStamp) }
+                    ForkMyIPAs.keep(project)
+                }
                 timer.report(into: builder.database, project: project, succeeded: result)
                 if !quiet { ForkBuildTimer.current = nil }
                 builder.database.saveDatabase(toPath: project.cacheURL.appendingPathComponent("debug.json").path)
@@ -952,17 +989,34 @@ extension NXBuilder {
             /* fork 1.21: the same Cancel, times and quiet hammer as its app */
             builder.forkJob = self.forkJob
             builder.forkTimer = self.forkTimer
+            /* fork 1.23: one build of the extension at a time (a compile on save of it may be running) */
+            let extLock = ForkProjectBuildLock.lock(for: ext)
+            extLock.lock()
+            defer { extLock.unlock() }
+            /* fork 1.23: nothing changed in the extension since its last good build: that bundle */
+            let extStamp = ForkRunStamp.compute(project: ext, args: builder.argsString)
+            let extStampURL = ext.cacheURL.appendingPathComponent("fork-extension-stamp.txt")
+            let extExecutable = ext.projectConfig.executable ?? ForkEmbeddedExtensions.suffix(of: ext)
+            let reusable = extStamp != nil && builder.incrementalBuild && !builder.projectDirty
+                && (try? String(contentsOf: extStampURL, encoding: .utf8)) == extStamp
+                && fm.fileExists(atPath: ext.bundleURL.appendingPathComponent(extExecutable).path)
+            if reusable {
+                self.database.addMessage(message: "\(name): nothing changed since its last build, so it was not compiled again.", severity: .note)
+            } else {
             do {
+                try? fm.removeItem(at: extStampURL)
                 try builder.headsup(buildType: .export)
                 try builder.clean()
                 try builder.prepare()
                 try builder.build()
                 builder.database.saveDatabase(toPath: ext.cacheURL.appendingPathComponent("debug.json").path)
+                if let extStamp { try? extStamp.write(to: extStampURL, atomically: true, encoding: .utf8) }
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
                 builder.database.saveDatabase(toPath: ext.cacheURL.appendingPathComponent("debug.json").path)
                 throw NSError(domain: "com.cr4zy.nyxian.builder.export", code: 1, userInfo: [NSLocalizedDescriptionKey: "The extension \"\(name)\" did not build: open that project and its Issue Navigator (\(error.localizedDescription))"])
+            }
             }
 
             let executable = ext.projectConfig.executable ?? ForkEmbeddedExtensions.suffix(of: ext)
@@ -1434,6 +1488,8 @@ extension NXBuilder {
     }
 
     @objc static func registerAtLaunch() {
+        /* fork 1.23: compile on save */
+        ForkCompileOnSave.start()
         guard !registered, let id = identifier else { return }
         if #available(iOS 26.0, *) {
             registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: .main) { task in
@@ -1616,6 +1672,154 @@ enum ForkRunStamp {
     }
 }
 
+// MARK: - fork 1.23: Export with nothing changed
+
+/// The .ipa of the last good export and what it was built from: the app's
+/// files, its embedded extensions' files, the flags and this Nyxian's build.
+enum ForkExportStamp {
+    private static func stampURL(_ project: NXProject) -> URL { project.cacheURL.appendingPathComponent("fork-export-stamp.txt") }
+    private static func ipaURL(_ project: NXProject) -> URL { project.cacheURL.appendingPathComponent("fork-last-export.ipa") }
+
+    static func compute(project: NXProject, args: String) -> String? {
+        guard var stamp = ForkRunStamp.compute(project: project, args: args) else { return nil }
+        for ext in ForkEmbeddedExtensions.embedded(in: project) {
+            let flags = (ext.projectConfig.swiftFlags + ext.projectConfig.compilerFlags).joined(separator: " ")
+            guard let extStamp = ForkRunStamp.compute(project: ext, args: flags) else { return nil }
+            stamp += "+" + extStamp
+        }
+        return stamp
+    }
+
+    /// The saved .ipa when it was built from exactly this; it becomes the project's .ipa
+    static func reuse(_ project: NXProject, stamp: String) -> Bool {
+        let fm = FileManager.default
+        guard (try? String(contentsOf: stampURL(project), encoding: .utf8)) == stamp,
+              fm.fileExists(atPath: ipaURL(project).path) else { return false }
+        try? fm.removeItem(at: project.packageURL)
+        do {
+            try fm.copyItem(at: ipaURL(project), to: project.packageURL)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    static func save(_ project: NXProject, _ stamp: String) {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: project.packageURL.path) else { return }
+        try? fm.removeItem(at: ipaURL(project))
+        guard (try? fm.copyItem(at: project.packageURL, to: ipaURL(project))) != nil else { return }
+        try? stamp.write(to: stampURL(project), atomically: true, encoding: .utf8)
+    }
+
+    static func clear(_ project: NXProject) {
+        try? FileManager.default.removeItem(at: stampURL(project))
+    }
+}
+
+/// fork 1.23: a copy of every exported .ipa in Nyxian's folder › Mis ipas (Files app)
+enum ForkMyIPAs {
+    static var folder: URL { NXBootstrap.shared().rootURL.appendingPathComponent("Mis ipas") }
+
+    static func keep(_ project: NXProject) {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: project.packageURL.path) else { return }
+        let info = project.projectConfig.infoDictionary ?? [:]
+        let rawName = project.projectConfig.displayName ?? project.projectConfig.executable ?? "App"
+        let name = rawName.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+        let version = (info["CFBundleShortVersionString"] as? String).map { "_" + $0 } ?? ""
+        let destination = folder.appendingPathComponent("\(name)\(version).ipa")
+        try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? fm.removeItem(at: destination)
+        try? fm.copyItem(at: project.packageURL, to: destination)
+    }
+}
+
+/// fork 1.23: one build of a project at a time (Run / Export wait for a compile on save)
+enum ForkProjectBuildLock {
+    private static var locks: [String: NSLock] = [:]
+    private static var guardLock = os_unfair_lock()
+
+    static func lock(for project: NXProject) -> NSLock {
+        let key = (project.url as URL).standardizedFileURL.path
+        os_unfair_lock_lock(&guardLock); defer { os_unfair_lock_unlock(&guardLock) }
+        if let l = locks[key] { return l }
+        let l = NSLock()
+        locks[key] = l
+        return l
+    }
+}
+
+/// fork 1.23: a few seconds after a Swift file is saved, what changed is compiled
+/// in the background (no install, no Issues popup), so Run / Export have less to do
+enum ForkCompileOnSave {
+    static let key = "fork.build.compileOnSave"
+    private static var observer: NSObjectProtocol?
+    private static var pending: DispatchWorkItem?
+    private static var running = false
+
+    static var on: Bool {
+        guard UserDefaults.standard.object(forKey: key) as? Bool ?? true else { return false }
+        /* not on battery saving, and not when the device is already hot */
+        let info = ProcessInfo.processInfo
+        return !info.isLowPowerModeEnabled && info.thermalState != .serious && info.thermalState != .critical
+    }
+
+    static func start() {
+        guard observer == nil else { return }
+        observer = NotificationCenter.default.addObserver(forName: ForkAppPreview.codeSaved, object: nil, queue: .main) { note in
+            guard let path = note.object as? String else { return }
+            schedule(projectPath: path)
+        }
+    }
+
+    private static func schedule(projectPath: String) {
+        pending?.cancel()
+        let work = DispatchWorkItem { run(projectPath: projectPath) }
+        pending = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
+    }
+
+    private static func run(projectPath: String) {
+        guard on, !running, !NXBuilder.builds, !ForkParallelExport.isActive,
+              UIApplication.shared.applicationState == .active,
+              let project = NXProject(url: URL(fileURLWithPath: projectPath)),
+              project.projectConfig.schemeKind == .app,
+              ForkBuildSpeed.incrementalBuildOn else { return }
+        running = true
+        MDKPthreadDispatch {
+            autoreleasepool {
+                NXBootstrap.shared().waitTillDone()
+                let lock = ForkProjectBuildLock.lock(for: project)
+                /* a Run or Export already has it: nothing to do */
+                guard lock.try() else {
+                    DispatchQueue.main.async { running = false }
+                    return
+                }
+                defer {
+                    lock.unlock()
+                    DispatchQueue.main.async { running = false }
+                }
+                NXBuilder.forkSetupLock.lock()
+                ForkSDKPatches.ensure()
+                NXBuilder.forkSetupLock.unlock()
+                project.projectConfig.reloadData()
+                guard let builder = NXBuilder(project: project), !builder.projectDirty else { return }
+                /* quiet: the hammer, the Live Activity and Cancel are the window's build */
+                builder.forkJob = ForkParallelExport.Job(project: project)
+                do {
+                    try builder.headsup(buildType: .build)
+                    try builder.clean()
+                    try builder.prepare()
+                    try builder.build()
+                } catch {
+                    /* errors show up when you Run, as always */
+                }
+            }
+        }
+    }
+}
+
 // MARK: - fork: what the compiler printed
 
 /// Runs `body` with this process's standard error going to a file, and gives
@@ -1768,7 +1972,7 @@ final class ForkBuildTimer {
         @unknown default: heat = "?"
         }
         let onePass = ["Automatic", "On", "Off"][max(0, min(2, ForkBuildSpeed.onePassMode))]
-        return "Threads \(ForkBuildSpeed.threads) of \(ForkBuildSpeed.allCores) cores · Low Power \(info.isLowPowerModeEnabled ? "on" : "off") · heat \(heat) · Incremental \(ForkBuildSpeed.incrementalBuildOn ? "on" : "off") · One Pass \(onePass) · daemon \(useDaemon ? "on" : "off")"
+        return "Threads \(ForkBuildSpeed.threads) of \(ForkBuildSpeed.allCores) cores · Low Power \(info.isLowPowerModeEnabled ? "on" : "off") · heat \(heat) · Incremental \(ForkBuildSpeed.incrementalBuildOn ? "on" : "off") · One Pass \(onePass) · Batches \(ForkSwiftBatch.on ? "on" : "off") · daemon \(useDaemon ? "on" : "off")"
     }
 
     func reportUpToDate(into database: DebugDatabase) {

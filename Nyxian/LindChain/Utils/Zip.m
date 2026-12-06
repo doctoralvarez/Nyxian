@@ -20,6 +20,13 @@
  See LICENSE for the full license terms.
 */
 
+/*
+ Fork doctoralvarez/Nyxian — version 1.0.0
+ Changelog:
+  - 1.0.0 (2026-12-06): zips (the .ipa of every export) are written with the
+    fastest deflate level: a little bigger, much quicker to make.
+*/
+
 #import <LindChain/Utils/Zip.h>
 
 #ifndef MY_LIBARCHIVE_H
@@ -67,6 +74,8 @@ int archive_write_close(archive *a);
 int archive_write_free(archive *a);
 archive* archive_write_new(void);
 int archive_write_set_format_zip(struct archive *a);
+/* fork 1.0.0 */
+int archive_write_set_options(struct archive *a, const char *opts);
 
 // Entry functions
 const char* archive_entry_pathname(archive_entry *entry);
@@ -334,6 +343,9 @@ BOOL zipDirectoryAtPath(NSString *directoryPath, NSString *zipPath, BOOL keepPar
     // Create new archive for writing
     a = archive_write_new();
     archive_write_set_format_zip(a); // Set format to ZIP
+    /* fork 1.0.0: the fastest deflate (an .ipa is made on every export): a little bigger,
+       much quicker to write. An older libarchive without the option keeps its default. */
+    archive_write_set_options(a, "zip:compression-level=1");
 
     // Open archive for writing to filename
     if (archive_write_open_filename(a, [zipPath fileSystemRepresentation]) != ARCHIVE_OK) {
