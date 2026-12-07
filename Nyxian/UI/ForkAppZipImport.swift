@@ -1,6 +1,10 @@
 /*
- Fork doctoralvarez/Nyxian — version 1.3.1
+ Fork doctoralvarez/Nyxian — version 1.3.2
  Changelog:
+  - 1.3.2 (2026-12-06): Replace no longer drops the project's entitlements
+    (Increased Memory Limit, Extended Virtual Addressing, App Groups…) when
+    the zip brings an AppEntitlements.plist without them: the zip's keys are
+    added on top of the ones the project had.
   - 1.3.1 (2026-12-01): folders whose name ends in a version
     ("MiAnalisis_v2.17.2", from the zips inside the zip) were taken for
     bundles ("extension" 2) and skipped, so a zip of several app zips became
@@ -570,7 +574,13 @@ enum ForkAppZipImport {
             try data.write(to: root.appendingPathComponent("Info-extra.plist"), options: .atomic)
         }
         /* the entitlements it asks for (App Groups reach the app's Info.plist and its extensions) */
-        let cleanEntitlements = clean(entitlements, executable: executable) as? [String: Any] ?? [:]
+        var cleanEntitlements = clean(entitlements, executable: executable) as? [String: Any] ?? [:]
+        /* 1.3.2: Replace keeps the entitlements the project already had (Increased Memory Limit,
+           Extended Virtual Addressing… turned on in Export); the zip's are added on top */
+        if replacing {
+            let old = readPlist(root.appendingPathComponent("Config/AppEntitlements.plist"))
+            cleanEntitlements = old.merging(cleanEntitlements) { _, new in new }
+        }
         if !cleanEntitlements.isEmpty {
             let data = try PropertyListSerialization.data(fromPropertyList: cleanEntitlements, format: .xml, options: 0)
             try data.write(to: root.appendingPathComponent("Config/AppEntitlements.plist"), options: .atomic)

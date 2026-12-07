@@ -5,6 +5,13 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.14.2 — 2026-12-06
+
+- Import App from Zip › Replace kept only the zip's AppEntitlements.plist, so
+  entitlements turned on in Export (Increased Memory Limit, Extended Virtual
+  Addressing…) were lost on every re-import. The project's entitlements now
+  stay; the zip's are added on top.
+
 ## 2.14.1 — 2026-12-06
 
 - Swift in Batches failed at once ("The Swift compile step for … stopped
