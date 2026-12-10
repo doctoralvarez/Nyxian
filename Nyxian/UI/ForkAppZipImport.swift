@@ -1,6 +1,18 @@
 /*
- Fork doctoralvarez/Nyxian — version 1.3.2
+ Fork doctoralvarez/Nyxian — version 1.4.0
  Changelog:
+  - 1.4.0 (2026-12-09 17:32 America/Mazatlan): Broadcast Upload extensions (ReplayKit).
+    A folder is one when its Info-extra.plist says
+    com.apple.broadcast-services-upload, or else when its Swift code imports
+    ReplayKit and inherits RPBroadcastSampleHandler (it was taken for shared
+    code, or forced to be a widget). Its project gets the NSExtension block
+    (point, principal class SampleHandler — or the @objc name of its class —
+    and NSExtensionAttributes › RPBroadcastProcessMode = SampleBuffer) with
+    the folder's own NSExtension merged over it in depth (yours wins), and it
+    is turned on in the app's Export › Extensions like a widget. A widget's
+    Info-extra.plist no longer gets its point overwritten, and an
+    extension's project is named after its folder, not after the app's
+    CFBundleDisplayName it may carry.
   - 1.3.2 (2026-12-06): Replace no longer drops the project's entitlements
     (Increased Memory Limit, Extended Virtual Addressing, App Groups…) when
     the zip brings an AppEntitlements.plist without them: the zip's keys are
@@ -49,6 +61,7 @@ enum ForkAppZipImport {
         case app = "App"
         case widget = "Widget"
         case share = "Share"
+        case broadcast = "Broadcast Upload"
         case shared = "Shared code"
     }
 
@@ -253,7 +266,7 @@ enum ForkAppZipImport {
             if let best = matches.max(by: { $0.name.count < $1.name.count }) { return best.name }
             return apps.count == 1 ? apps[0].name : nil
         }
-        for part in parts where part.kind == .widget || part.kind == .share {
+        for part in parts where part.kind == .widget || part.kind == .share || part.kind == .broadcast {
             guard let o = owner(part) else {
                 notes.append("\"\(part.name)\" (\(part.kind.rawValue.lowercased())): no app has a name it starts with; it was left out.")
                 continue
@@ -307,7 +320,7 @@ enum ForkAppZipImport {
     }
 
     private static func order(_ k: Kind) -> Int {
-        switch k { case .app: return 0; case .widget: return 1; case .share: return 2; case .shared: return 3 }
+        switch k { case .app: return 0; case .widget: return 1; case .share: return 2; case .broadcast: return 3; case .shared: return 4 }
     }
 
     /// App, widget, Share extension, or code they share
@@ -315,6 +328,7 @@ enum ForkAppZipImport {
         /* its Info.plist says it */
         for plist in files(in: folder) where plist.pathExtension == "plist" {
             if let point = (readPlist(plist)["NSExtension"] as? [String: Any])?["NSExtensionPointIdentifier"] as? String {
+                if point.contains("broadcast-services-upload") { return .broadcast }
                 if point.contains("widgetkit") { return .widget }
                 if point.contains("share-services") { return .share }
             }
@@ -322,6 +336,10 @@ enum ForkAppZipImport {
         var text = ""
         for url in swift.prefix(200) {
             if let t = try? String(contentsOf: url, encoding: .utf8) { text += t + "\n" }
+        }
+        /* 1.4: ReplayKit's sample handler: a Broadcast Upload extension */
+        if text.contains("import ReplayKit") && text.contains("RPBroadcastSampleHandler") {
+            return .broadcast
         }
         if text.contains("WidgetBundle") || text.contains("WidgetConfiguration") || text.contains("ActivityConfiguration(") {
             return .widget
@@ -353,6 +371,7 @@ enum ForkAppZipImport {
                 case .app: what = "App"
                 case .widget: what = "Widget extension"
                 case .share: what = "Share extension"
+                case .broadcast: what = "Broadcast Upload extension (ReplayKit)"
                 case .shared: what = "Shared code (copied into each project)"
                 }
                 lines.append("• \(what): \(p.name) — \(p.swiftCount) Swift file\(p.swiftCount == 1 ? "" : "s")")
@@ -376,9 +395,10 @@ enum ForkAppZipImport {
         guard let appPart = plan.parts.first(where: { $0.kind == .app }) else { return [] }
         let appExe = identifier(appPart.name, fallback: "ImportedApp")
         var out: [(part: Part, exe: String)] = [(part: appPart, exe: appExe)]
-        for part in plan.parts where part.kind == .widget || part.kind == .share {
-            var exe = identifier(part.name, fallback: part.kind == .widget ? "\(appExe)Widget" : "\(appExe)Share")
-            if exe == appExe { exe += part.kind == .widget ? "Widget" : "Share" }
+        for part in plan.parts where part.kind == .widget || part.kind == .share || part.kind == .broadcast {
+            let kindSuffix = part.kind == .widget ? "Widget" : (part.kind == .broadcast ? "Broadcast" : "Share")
+            var exe = identifier(part.name, fallback: appExe + kindSuffix)
+            if exe == appExe { exe += kindSuffix }
             out.append((part: part, exe: exe))
         }
         return out
@@ -423,9 +443,10 @@ enum ForkAppZipImport {
             let app = try make(appPart, executable: appExe, bundle: appBundle, org: org, shared: shared, into: projectsURL,
                                existing: appExisting, notes: &notes)
             if appExisting == nil { created.append(app) } else { replaced.append(app) }
-            for part in plan.parts where part.kind == .widget || part.kind == .share {
-                var exe = identifier(part.name, fallback: part.kind == .widget ? "\(appExe)Widget" : "\(appExe)Share")
-                if exe == appExe { exe += part.kind == .widget ? "Widget" : "Share" }
+            for part in plan.parts where part.kind == .widget || part.kind == .share || part.kind == .broadcast {
+                let kindSuffix = part.kind == .widget ? "Widget" : (part.kind == .broadcast ? "Broadcast" : "Share")
+                var exe = identifier(part.name, fallback: appExe + kindSuffix)
+                if exe == appExe { exe += kindSuffix }
                 let extExisting = replace ? existingProject(executable: exe, name: part.name) : nil
                 let ext = try make(part, executable: exe, bundle: "\(appBundle).\(exe)", org: appBundle, shared: shared, into: projectsURL,
                                    existing: extExisting, notes: &notes)
@@ -541,7 +562,8 @@ enum ForkAppZipImport {
         }
 
         /* Info.plist → Info-extra.plist, without what Nyxian writes itself and Xcode's $(VARIABLES) */
-        let display = (info["CFBundleDisplayName"] as? String).flatMap { $0.contains("$(") ? nil : $0 } ?? part.name
+        /* 1.4: an extension is named after its folder (its CFBundleDisplayName is often the app's) */
+        let display = part.kind == .app ? ((info["CFBundleDisplayName"] as? String).flatMap { $0.contains("$(") ? nil : $0 } ?? part.name) : part.name
         let version = (info["CFBundleShortVersionString"] as? String).flatMap { $0.contains("$(") ? nil : $0 }
         let build = (info["CFBundleVersion"] as? String).flatMap { $0.contains("$(") ? nil : $0 }
         var extra = clean(info, executable: executable) as? [String: Any] ?? [:]
@@ -555,9 +577,12 @@ enum ForkAppZipImport {
         case .app:
             extra.removeValue(forKey: "NSExtension")
         case .widget:
+            /* 1.4: a point it wrote itself stays */
             var ns = extra["NSExtension"] as? [String: Any] ?? [:]
-            ns["NSExtensionPointIdentifier"] = "com.apple.widgetkit-extension"
+            if ns["NSExtensionPointIdentifier"] == nil { ns["NSExtensionPointIdentifier"] = "com.apple.widgetkit-extension" }
             extra["NSExtension"] = ns
+        case .broadcast:
+            extra["NSExtension"] = broadcastExtension(extra["NSExtension"] as? [String: Any] ?? [:], part: part)
         case .share:
             extra["NSExtension"] = shareExtension(extra["NSExtension"] as? [String: Any] ?? [:], part: part,
                                                   executable: executable, notes: &notes)
@@ -590,6 +615,34 @@ enum ForkAppZipImport {
                                                      displayVersion: version, bundleVersion: build)
         _ = project.reload()
         return project
+    }
+
+    /// 1.4: a Broadcast Upload extension's NSExtension: the template, with the folder's own merged over it (it wins)
+    private static func broadcastExtension(_ given: [String: Any], part: Part) -> [String: Any] {
+        var own = given
+        /* an RPBroadcastProcessMode next to the point belongs in NSExtensionAttributes */
+        if let mode = own["RPBroadcastProcessMode"] {
+            var attributes = own["NSExtensionAttributes"] as? [String: Any] ?? [:]
+            if attributes["RPBroadcastProcessMode"] == nil { attributes["RPBroadcastProcessMode"] = mode }
+            own["NSExtensionAttributes"] = attributes
+            own.removeValue(forKey: "RPBroadcastProcessMode")
+        }
+        var principal = "SampleHandler"
+        for url in swiftFiles(in: part.folder) {
+            guard let text = try? String(contentsOf: url, encoding: .utf8), text.contains("RPBroadcastSampleHandler") else { continue }
+            if let name = capture(text, #"@objc\((\w+)\)\s*(?:(?:public|open|final|internal)\s+)*class\s+\w+\s*:\s*RPBroadcastSampleHandler"#) {
+                principal = name
+            } else if let cls = capture(text, #"class\s+(\w+)\s*:\s*RPBroadcastSampleHandler"#) {
+                principal = "\(identifier(part.name, fallback: "Broadcast")).\(cls)"
+            }
+            break
+        }
+        let template: [String: Any] = [
+            "NSExtensionPointIdentifier": "com.apple.broadcast-services-upload",
+            "NSExtensionPrincipalClass": principal,
+            "NSExtensionAttributes": ["RPBroadcastProcessMode": "RPBroadcastProcessModeSampleBuffer"]
+        ]
+        return ForkEmbeddedExtensions.deepMerge(template, own)
     }
 
     /// A Share extension's NSExtension: its point, a principal class (storyboards cannot be compiled here) and an activation rule

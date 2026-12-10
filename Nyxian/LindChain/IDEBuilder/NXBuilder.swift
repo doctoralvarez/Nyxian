@@ -21,8 +21,27 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.23.0
+ Fork doctoralvarez/Nyxian — version 1.24.0
  Changelog:
+  - 1.24.0 (2026-12-09 17:31 America/Mazatlan): Broadcast Upload extensions (ReplayKit).
+    * Extension kinds: widget, Share and Broadcast Upload
+      (com.apple.broadcast-services-upload). The point comes from the
+      extension's Info-extra.plist, else from its code (RPBroadcastSampleHandler
+      → Broadcast Upload; the Share view controller → Share), else widget.
+    * Its NSExtension in the .ipa is the kind's template (Broadcast Upload:
+      principal class SampleHandler — or the @objc name of the class that
+      inherits RPBroadcastSampleHandler — and NSExtensionAttributes ›
+      RPBroadcastProcessMode = RPBroadcastProcessModeSampleBuffer) with the
+      extension's Info-extra.plist merged over it in depth: what you wrote
+      wins, point and principal class included. An RPBroadcastProcessMode
+      written next to the point (not in NSExtensionAttributes) is also put
+      in NSExtensionAttributes.
+    * Export stops with an error in the build log when an extension would go
+      out as a widget without widget code (no WidgetBundle / Widget /
+      ActivityConfiguration): iOS would drop it silently.
+    * The extensions are built and signed before the app's own signature.
+    * New project › Broadcast Upload template (SampleHandler.swift and the
+      Info-extra.plist block).
   - 1.23.0 (2026-12-06): faster exports.
     * Export with nothing changed: before building, every file of the app and
       of its embedded extensions (sizes and dates), its flags and this
@@ -545,7 +564,15 @@ final class NXBuilder: NSObject {
                        reject the extra bytes); a blob from an earlier run is
                        removed. Nyxian signs it again if it installs the .ipa. */
                     _ = trust_remove_blob(self.project.machoURL.path)
-                    /* fork: the app's own Apple entitlements, written into its signature */
+                    /* fork 1.18: the icon compiled by actool (App Store) */
+                    for note in ForkAssetCatalog.install(project: self.project, bundleURL: self.project.bundleURL) {
+                        self.database.addMessage(message: note, severity: note.hasPrefix("App icon: not") ? .warning : .note)
+                    }
+                    /* fork 1.15: its widget extensions, in PlugIns */
+                    if !ForkEmbeddedExtensions.names(in: self.project).isEmpty { ForkBuildLive.stage("extensions", id: self.forkLiveID) }
+                    try self.forkEmbedExtensions()
+                    /* fork: the app's own Apple entitlements, written into its signature.
+                       fork 1.24: after its extensions are built and signed, as Xcode does */
                     let appEntitlements = self.project.url.appendingPathComponent("Config/AppEntitlements.plist")
                     if let data = try? Data(contentsOf: appEntitlements),
                        let plist = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any],
@@ -556,13 +583,6 @@ final class NXBuilder: NSObject {
                             throw NSError(domain: "com.cr4zy.nyxian.builder.export", code: 1, userInfo: [NSLocalizedDescriptionKey: "Could not write the app's entitlements (Config/AppEntitlements.plist) into the app"])
                         }
                     }
-                    /* fork 1.18: the icon compiled by actool (App Store) */
-                    for note in ForkAssetCatalog.install(project: self.project, bundleURL: self.project.bundleURL) {
-                        self.database.addMessage(message: note, severity: note.hasPrefix("App icon: not") ? .warning : .note)
-                    }
-                    /* fork 1.15: its widget extensions, in PlugIns */
-                    if !ForkEmbeddedExtensions.names(in: self.project).isEmpty { ForkBuildLive.stage("extensions", id: self.forkLiveID) }
-                    try self.forkEmbedExtensions()
                     /* fork 1.17: the index of its App Intents, as Xcode writes it */
                     for note in ForkAppIntentsMetadata.write(project: self.project, bundleURL: self.project.bundleURL) {
                         self.database.addMessage(message: note, severity: note.contains("left out") || note.contains("may not") || note.contains("could not") ? .warning : .note)
@@ -879,7 +899,7 @@ enum ForkEmbeddedExtensions {
         if list.isEmpty { appPlist.removeValue(forKey: listKey) } else { appPlist[listKey] = list }
         write(appPlist, app)
         var extPlist = plist(ext)
-        if on { extPlist[pointKey] = declaredPoint(ext) ?? widgetPoint } else { extPlist.removeValue(forKey: pointKey) }
+        if on { extPlist[pointKey] = declaredPoint(ext) ?? detectedPoint(ext) ?? widgetPoint } else { extPlist.removeValue(forKey: pointKey) }
         write(extPlist, ext)
     }
 
@@ -892,6 +912,90 @@ enum ForkEmbeddedExtensions {
               let ns = info["NSExtension"] as? [String: Any],
               let point = ns["NSExtensionPointIdentifier"] as? String, !point.isEmpty else { return nil }
         return point
+    }
+
+    /* fork 1.24: the kinds of extension Nyxian knows */
+    static let sharePoint = "com.apple.share-services"
+    static let broadcastPoint = "com.apple.broadcast-services-upload"
+
+    /// fork 1.24: the extension's Swift code, read once per question
+    private static func swiftText(_ ext: NXProject) -> String {
+        var text = ""
+        for url in ProjectFileIndex.files(in: ext.url as URL) where url.pathExtension == "swift" {
+            if let t = try? String(contentsOf: url, encoding: .utf8) { text += t + "\n" }
+        }
+        return text
+    }
+
+    /// fork 1.24: with no point in Info-extra.plist, what its code is
+    static func detectedPoint(_ ext: NXProject) -> String? {
+        let text = swiftText(ext)
+        if text.contains("RPBroadcastSampleHandler") { return broadcastPoint }
+        if text.contains("WidgetBundle") || text.contains("WidgetConfiguration") || text.contains("ActivityConfiguration(") { return widgetPoint }
+        if text.contains("SLComposeServiceViewController") || text.contains("extensionContext") { return sharePoint }
+        return nil
+    }
+
+    /// fork 1.24: code that makes a widget (a widget extension without it is dropped by iOS)
+    static func hasWidgetCode(_ ext: NXProject) -> Bool {
+        let text = swiftText(ext)
+        return text.contains("WidgetBundle") || text.contains("WidgetConfiguration")
+            || text.contains("ActivityConfiguration(") || text.contains(": Widget")
+    }
+
+    /// fork 1.24: the class an extension of this kind starts with, from its code
+    static func principalClass(_ ext: NXProject, inheriting base: String) -> String? {
+        let text = swiftText(ext)
+        /* @objc(Name) right before "class X: base" gives the name iOS sees, without the module */
+        let pattern = #"(?:@objc\((\w+)\)\s*(?:(?:public|open|final|internal)\s+)*)?class\s+(\w+)\s*:\s*"# + NSRegularExpression.escapedPattern(for: base)
+        guard let re = try? NSRegularExpression(pattern: pattern),
+              let m = re.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return nil }
+        if let r = Range(m.range(at: 1), in: text) { return String(text[r]) }
+        guard let r = Range(m.range(at: 2), in: text) else { return nil }
+        /* without @objc(Name) a Swift class is "<module>.<Class>" */
+        let module = ext.projectConfig.executable ?? suffix(of: ext)
+        return "\(module).\(text[r])"
+    }
+
+    /// fork 1.24: the NSExtension a kind of extension needs when its Info-extra.plist says nothing
+    static func template(for point: String, ext: NXProject) -> [String: Any] {
+        switch point {
+        case broadcastPoint:
+            return [
+                "NSExtensionPointIdentifier": broadcastPoint,
+                "NSExtensionPrincipalClass": principalClass(ext, inheriting: "RPBroadcastSampleHandler") ?? "SampleHandler",
+                "NSExtensionAttributes": ["RPBroadcastProcessMode": "RPBroadcastProcessModeSampleBuffer"]
+            ]
+        case sharePoint:
+            var ns: [String: Any] = [
+                "NSExtensionPointIdentifier": sharePoint,
+                "NSExtensionAttributes": ["NSExtensionActivationRule": [
+                    "NSExtensionActivationSupportsText": true,
+                    "NSExtensionActivationSupportsWebURLWithMaxCount": 1,
+                    "NSExtensionActivationSupportsImageWithMaxCount": 10,
+                    "NSExtensionActivationSupportsFileWithMaxCount": 10
+                ] as [String: Any]]
+            ]
+            if let cls = principalClass(ext, inheriting: "SLComposeServiceViewController") ?? principalClass(ext, inheriting: "UIViewController") {
+                ns["NSExtensionPrincipalClass"] = cls
+            }
+            return ns
+        default:
+            return ["NSExtensionPointIdentifier": point]
+        }
+    }
+
+    /// fork 1.24: `over` merged into `base` in depth; `over` wins
+    static func deepMerge(_ base: [String: Any], _ over: [String: Any]) -> [String: Any] {
+        var out = base
+        for (key, value) in over {
+            if let a = out[key] as? [String: Any], let b = value as? [String: Any] {
+                out[key] = deepMerge(a, b)
+            } else {
+                out[key] = value
+            }
+        }
+        return out
     }
 
     /// The last part of the extension's bundle ID: its executable name, letters, digits and "-"
@@ -1034,9 +1138,27 @@ extension NXBuilder {
             info["CFBundleExecutable"] = executable
             if let version = appInfo["CFBundleShortVersionString"] { info["CFBundleShortVersionString"] = version }
             if let build = appInfo["CFBundleVersion"] { info["CFBundleVersion"] = build }
-            var point = (info["NSExtension"] as? [String: Any]) ?? [:]
-            if point["NSExtensionPointIdentifier"] == nil {
-                point["NSExtensionPointIdentifier"] = ForkEmbeddedExtensions.extensionPoint(of: ext) ?? ForkEmbeddedExtensions.widgetPoint
+            /* fork 1.24: the kind's template, with the extension's own NSExtension (Info-extra.plist) over it */
+            var own = (info["NSExtension"] as? [String: Any]) ?? [:]
+            let pointID = (own["NSExtensionPointIdentifier"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                ?? ForkEmbeddedExtensions.declaredPoint(ext)
+                ?? ForkEmbeddedExtensions.extensionPoint(of: ext)
+                ?? ForkEmbeddedExtensions.widgetPoint
+            if pointID == ForkEmbeddedExtensions.broadcastPoint, let mode = own["RPBroadcastProcessMode"] {
+                /* written next to the point: iOS reads it from NSExtensionAttributes */
+                var attributes = own["NSExtensionAttributes"] as? [String: Any] ?? [:]
+                if attributes["RPBroadcastProcessMode"] == nil { attributes["RPBroadcastProcessMode"] = mode }
+                own["NSExtensionAttributes"] = attributes
+                own.removeValue(forKey: "RPBroadcastProcessMode")
+            }
+            var point = ForkEmbeddedExtensions.deepMerge(ForkEmbeddedExtensions.template(for: pointID, ext: ext), own)
+            if point["NSExtensionPointIdentifier"] == nil { point["NSExtensionPointIdentifier"] = pointID }
+            /* fork 1.24: a "widget" without widget code would be dropped by iOS in silence */
+            if (point["NSExtensionPointIdentifier"] as? String) == ForkEmbeddedExtensions.widgetPoint,
+               point["NSExtensionPrincipalClass"] == nil, point["NSExtensionAttributes"] == nil,
+               !ForkEmbeddedExtensions.hasWidgetCode(ext) {
+                self.database.addMessage(message: "\(name) would go out as a widget (com.apple.widgetkit-extension) but has no widget code (WidgetBundle / Widget / ActivityConfiguration), so iOS would drop it. Declare its kind in its Info-extra.plist (NSExtension › NSExtensionPointIdentifier, e.g. com.apple.broadcast-services-upload or com.apple.share-services, and NSExtensionPrincipalClass).", severity: .error)
+                throw NSError(domain: "com.cr4zy.nyxian.builder.export", code: 1, userInfo: [NSLocalizedDescriptionKey: "The extension \"\(name)\" is not a widget, but nothing says what it is: see the Issue Navigator"])
             }
             info["NSExtension"] = point
             if info["CFBundleDisplayName"] == nil { info["CFBundleDisplayName"] = name }
@@ -1065,6 +1187,71 @@ extension NXBuilder {
     }
 }
 
+// MARK: - fork 1.24: New project › Broadcast Upload
+
+enum ForkExtensionTemplates {
+    /// A new app project turned into a Broadcast Upload extension: SampleHandler.swift,
+    /// the NSExtension block in Info-extra.plist, and NXExtensionPoint (links with -e _NSExtensionMain)
+    static func makeBroadcastUpload(_ project: NXProject) {
+        let fm = FileManager.default
+        let root = project.url as URL
+        for file in ProjectFileIndex.files(in: root) where file.pathExtension == "swift" {
+            try? fm.removeItem(at: file)
+        }
+        let handler = """
+        import ReplayKit
+        import CoreMedia
+
+        /// What the system's broadcast picker starts: every frame of the screen
+        /// (and the audio) arrives in processSampleBuffer while the broadcast runs.
+        @objc(SampleHandler)
+        final class SampleHandler: RPBroadcastSampleHandler {
+            override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
+                // The broadcast started: open the connection you send the frames to.
+            }
+
+            override func broadcastPaused() {}
+
+            override func broadcastResumed() {}
+
+            override func broadcastFinished() {
+                // The broadcast ended: close the connection.
+            }
+
+            override func processSampleBuffer(_ sampleBuffer: CMSampleBuffer, with sampleBufferType: RPSampleBufferType) {
+                switch sampleBufferType {
+                case .video:
+                    break   // a frame of the screen (CVPixelBuffer in sampleBuffer)
+                case .audioApp, .audioMic:
+                    break
+                @unknown default:
+                    break
+                }
+            }
+        }
+
+        """
+        try? handler.write(to: root.appendingPathComponent("SampleHandler.swift"), atomically: true, encoding: .utf8)
+        let info: [String: Any] = [
+            "NSExtension": [
+                "NSExtensionPointIdentifier": ForkEmbeddedExtensions.broadcastPoint,
+                "NSExtensionPrincipalClass": "SampleHandler",
+                "NSExtensionAttributes": ["RPBroadcastProcessMode": "RPBroadcastProcessModeSampleBuffer"]
+            ] as [String: Any],
+            "ITSAppUsesNonExemptEncryption": false
+        ]
+        if let data = try? PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0) {
+            try? data.write(to: root.appendingPathComponent("Info-extra.plist"), options: .atomic)
+        }
+        var plist = ForkEmbeddedExtensions.plist(project)
+        plist[ForkEmbeddedExtensions.pointKey] = ForkEmbeddedExtensions.broadcastPoint
+        if let data = try? PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0) {
+            try? data.write(to: root.appendingPathComponent("Config/Project.plist"), options: .atomic)
+        }
+        _ = project.reload()
+    }
+}
+
 // MARK: - fork 1.16: Run on a widget extension opens a gallery of its widgets
 
 /// ▶ on an extension project (NXExtensionPoint) builds a copy of it as an app
@@ -1078,7 +1265,9 @@ enum ForkWidgetPreview {
     static let generatedFileName = "__NyxianWidgetGallery.swift"
 
     static func isExtension(_ project: NXProject) -> Bool {
-        ForkEmbeddedExtensions.extensionPoint(of: project) != nil
+        /* fork 1.24: the gallery is for widgets; a Share or Broadcast Upload extension has none */
+        guard let point = ForkEmbeddedExtensions.extensionPoint(of: project) else { return false }
+        return point == ForkEmbeddedExtensions.widgetPoint
     }
 
     private static func folder(_ ext: NXProject) -> URL {

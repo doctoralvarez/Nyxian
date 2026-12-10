@@ -5,6 +5,39 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.15.0 — 2026-12-09 17:33 (America/Mazatlan)
+
+- **Broadcast Upload extensions (ReplayKit)**, next to widgets and Share
+  extensions:
+  - Import App from Zip recognizes one by its Info-extra.plist
+    (`com.apple.broadcast-services-upload`), or else by its code
+    (`import ReplayKit` + `RPBroadcastSampleHandler`); before, it was taken
+    for shared code or forced to be a widget.
+  - New project › App › Interface **Broadcast Upload** (SampleHandler.swift
+    and the Info-extra.plist block).
+  - In the .ipa its `PlugIns/<Name>.appex/Info.plist` gets
+    `CFBundlePackageType = XPC!` and NSExtension = point
+    `com.apple.broadcast-services-upload`, principal class `SampleHandler`
+    (or the `@objc` name of the class that inherits RPBroadcastSampleHandler)
+    and `NSExtensionAttributes › RPBroadcastProcessMode =
+    RPBroadcastProcessModeSampleBuffer`; no WidgetKit keys. An
+    `RPBroadcastProcessMode` written next to the point is moved into
+    NSExtensionAttributes.
+  - It links with `-e _NSExtensionMain` and ReplayKit, VideoToolbox,
+    CoreMedia, AVFoundation and Network.
+- **Every extension**: the kind's template with the extension's
+  Info-extra.plist NSExtension merged over it in depth — what you wrote wins
+  (point and principal class are never overwritten). Without a point in
+  Info-extra.plist, the kind comes from the code.
+- **Export checks**: an extension that would go out as a widget without
+  widget code (no WidgetBundle / Widget / ActivityConfiguration) stops the
+  export with an error in the build log instead of an .ipa iOS ignores.
+- Extensions are built and signed before the app's own signature.
+- Export › Extensions shows each one's kind (Widget, Share, Broadcast
+  Upload); ▶ opens the widget gallery only for widgets.
+- App Store (Xcode on Mac): the same template for Broadcast Upload, and the
+  extension's own point wins over the manifest's.
+
 ## 2.14.2 — 2026-12-06
 
 - Import App from Zip › Replace kept only the zip's AppEntitlements.plist, so

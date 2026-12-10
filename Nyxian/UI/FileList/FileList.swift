@@ -21,8 +21,10 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.24.0
+ Fork doctoralvarez/Nyxian — version 1.25.0
  Changelog:
+  - 1.25.0 (2026-12-09 17:33 America/Mazatlan): Export › Extensions shows each
+    extension's kind: Widget, Share or Broadcast Upload.
   - 1.24.0 (2026-11-29): Export .ipa from the projects list (hold a project) builds
     beside other exports, up to 3 at once (ForkParallelExport); from inside a
     project it is the project window's build, as before.
@@ -3320,9 +3322,12 @@ final class ForkExportAssistant: UITableViewController {
             } else {
                 let ext = extensionCandidates[indexPath.row]
                 content.text = ext.projectConfig.displayName ?? "Project"
-                let widget = ForkEmbeddedExtensions.usesWidgetKit(ext)
-                content.secondaryText = (widget ? "Widget · " : "No WidgetBundle found · ") + "\(project.projectConfig.bundleid ?? "app").\(ForkEmbeddedExtensions.suffix(of: ext))"
-                content.secondaryTextProperties.color = widget ? .secondaryLabel : .systemOrange
+                /* fork 1.25: its kind (Info-extra.plist, else its code) */
+                let point = ForkEmbeddedExtensions.declaredPoint(ext) ?? ForkEmbeddedExtensions.detectedPoint(ext)
+                let kind: String? = point == ForkEmbeddedExtensions.broadcastPoint ? "Broadcast Upload"
+                    : (point == ForkEmbeddedExtensions.sharePoint ? "Share" : (ForkEmbeddedExtensions.usesWidgetKit(ext) ? "Widget" : nil))
+                content.secondaryText = (kind.map { "\($0) · " } ?? "No WidgetBundle found · ") + "\(project.projectConfig.bundleid ?? "app").\(ForkEmbeddedExtensions.suffix(of: ext))"
+                content.secondaryTextProperties.color = kind != nil ? .secondaryLabel : .systemOrange
                 content.image = UIImage(systemName: "puzzlepiece.extension")
                 let toggle = UISwitch()
                 toggle.isOn = ForkEmbeddedExtensions.isEmbedded(ext, in: project)

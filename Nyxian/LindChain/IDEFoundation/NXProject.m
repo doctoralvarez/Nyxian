@@ -21,8 +21,12 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.13.0
+ Fork doctoralvarez/Nyxian — version 1.14.0
  Changelog:
+  - 1.14.0 (2026-12-09 17:32 America/Mazatlan): a Broadcast Upload extension
+    (com.apple.broadcast-services-upload, in NXExtensionPoint or in its
+    Info-extra.plist's NSExtension) links ReplayKit, VideoToolbox, CoreMedia,
+    AVFoundation and Network explicitly, besides -e _NSExtensionMain.
   - 1.13.0 (2026-12-06): Warn About Slow Code (Settings › Toolchain › Speed):
     functions and expressions that take the compiler more than 300 ms to
     check are reported as warnings, to split or simplify them.
@@ -370,6 +374,21 @@ static NSArray<NSString*> *NXForkOverlayImports(NSString *sourceRoot)
         if([extPoint isKindOfClass:[NSString class]] && [extPoint length] > 0 && ![_linkerFlags containsObject:@"-e"])
         {
             _linkerFlags = [(_linkerFlags ?: @[]) arrayByAddingObjectsFromArray:@[@"-e", @"_NSExtensionMain"]];
+        }
+        /* fork 1.14.0: a Broadcast Upload extension (ReplayKit): its frameworks, linked explicitly */
+        id declaredExtension = [_infoDictionary[@"NSExtension"] isKindOfClass:[NSDictionary class]] ? _infoDictionary[@"NSExtension"][@"NSExtensionPointIdentifier"] : nil;
+        if(([extPoint isKindOfClass:[NSString class]] && [extPoint isEqualToString:@"com.apple.broadcast-services-upload"]) ||
+           ([declaredExtension isKindOfClass:[NSString class]] && [declaredExtension isEqualToString:@"com.apple.broadcast-services-upload"]))
+        {
+            if(![_linkerFlags containsObject:@"-e"])
+            {
+                _linkerFlags = [(_linkerFlags ?: @[]) arrayByAddingObjectsFromArray:@[@"-e", @"_NSExtensionMain"]];
+            }
+            for(NSString *framework in @[@"ReplayKit", @"VideoToolbox", @"CoreMedia", @"AVFoundation", @"Network"])
+            {
+                if([_linkerFlags containsObject:framework]) continue;
+                _linkerFlags = [_linkerFlags arrayByAddingObjectsFromArray:@[@"-framework", framework]];
+            }
         }
         
         /* MARK: swift flags */

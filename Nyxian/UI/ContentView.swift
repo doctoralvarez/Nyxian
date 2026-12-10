@@ -21,8 +21,12 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.54.0
+ Fork doctoralvarez/Nyxian — version 1.55.0
  Changelog:
+  - 1.55.0 (2026-12-09 17:32 America/Mazatlan): New project › App › Interface "Broadcast
+    Upload": a ReplayKit Broadcast Upload extension (SampleHandler.swift,
+    the NSExtension block in Info-extra.plist), to turn on in its app's
+    Export › Extensions.
   - 1.54.0 (2026-11-30): "Import App from Zip" — its own button (box with an
     arrow) next to Import, and in Import's menu: an app's files in a zip become
     a project, or one project each for the app, its widget and its Share
@@ -656,6 +660,8 @@ import Network
         case "node": ForkPython.makeNodeProject(project, name: name)
         default: break
         }
+        /* fork 1.55: Broadcast Upload extension */
+        if optionsModel.isBroadcastUpload { ForkExtensionTemplates.makeBroadcastUpload(project) }
         
         addProject(project)
         return true
@@ -1321,7 +1327,9 @@ final class ProjectTemplateOptionsModel: ObservableObject {
     ]
     private let interfaces: [ProjectTemplatePickerOption] = [
         ProjectTemplatePickerOption(id: "SwiftUI", title: "SwiftUI"),
-        ProjectTemplatePickerOption(id: "UIKit", title: "UIKit")
+        ProjectTemplatePickerOption(id: "UIKit", title: "UIKit"),
+        /* fork 1.55: a ReplayKit Broadcast Upload extension (Swift) */
+        ProjectTemplatePickerOption(id: "Broadcast", title: "Broadcast Upload")
     ]
 
     @Published var productName = ""
@@ -1394,8 +1402,11 @@ final class ProjectTemplateOptionsModel: ObservableObject {
 
     var selectedInterface: NXProjectInterfaceKind {
         guard schemeKind == .app else { return .unknown }
-        return selectedInterfaceID == "SwiftUI" ? .swiftUI : .uiKit
+        return selectedInterfaceID == "UIKit" ? .uiKit : .swiftUI
     }
+
+    /// fork 1.55: New project › Broadcast Upload (made from the SwiftUI template, then turned into the extension)
+    var isBroadcastUpload: Bool { schemeKind == .app && scriptKind == nil && selectedInterfaceID == "Broadcast" }
 
     var languageSelection: String {
         get { selectedLanguageID }
@@ -1417,7 +1428,7 @@ final class ProjectTemplateOptionsModel: ObservableObject {
     }
     
     var interfaceDisabledIDs: Set<String> {
-        selectedLanguageID == "ObjC" ? ["SwiftUI"] : []
+        selectedLanguageID == "ObjC" ? ["SwiftUI", "Broadcast"] : []
     }
 
     var interfaceOptions: [ProjectTemplatePickerOption] {
@@ -1437,7 +1448,7 @@ final class ProjectTemplateOptionsModel: ObservableObject {
             }
         }
 
-        if selectedInterfaceID == "SwiftUI" {
+        if selectedInterfaceID == "SwiftUI" || selectedInterfaceID == "Broadcast" {
             selectedLanguageID = "Swift"
         }
     }
@@ -1460,7 +1471,7 @@ final class ProjectTemplateOptionsModel: ObservableObject {
 
     private func selectInterface(id: String) {
         selectedInterfaceID = id
-        if selectedInterfaceID == "SwiftUI" {
+        if selectedInterfaceID == "SwiftUI" || selectedInterfaceID == "Broadcast" {
             selectedLanguageID = "Swift"
         }
     }

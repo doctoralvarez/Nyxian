@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
-# fork doctoralvarez/Nyxian — version 1.4.0
+# fork doctoralvarez/Nyxian — version 1.5.0
 # Changelog:
+#  - 1.5.0 (2026-12-09 17:33 America/Mazatlan): Broadcast Upload extensions: the
+#    NSExtension template (principal class SampleHandler,
+#    NSExtensionAttributes › RPBroadcastProcessMode = SampleBuffer) under
+#    what the extension wrote; the extension's own point wins over the
+#    manifest's.
 #  - 1.4.0 (2026-11-29): an extension keeps the NSExtension of its
 #    Info-extra.plist (NSExtensionPrincipalClass, NSExtensionAttributes: a
 #    Share extension); only the point is set from the manifest.
@@ -229,7 +234,16 @@ def main():
         info.setdefault("CFBundleDisplayName", ext.get("name") or name)
         # 1.4.0: an extension's own NSExtension (a Share extension's principal class and activation rule) stays
         ns = info.get("NSExtension") if isinstance(info.get("NSExtension"), dict) else {}
-        ns["NSExtensionPointIdentifier"] = ext.get("point") or ns.get("NSExtensionPointIdentifier") or "com.apple.widgetkit-extension"
+        # 1.5.0: the point the extension wrote itself wins over the manifest's
+        ns["NSExtensionPointIdentifier"] = ns.get("NSExtensionPointIdentifier") or ext.get("point") or "com.apple.widgetkit-extension"
+        if ns["NSExtensionPointIdentifier"] == "com.apple.broadcast-services-upload":
+            # Broadcast Upload (ReplayKit): the template under what the extension wrote
+            attributes = ns.get("NSExtensionAttributes") if isinstance(ns.get("NSExtensionAttributes"), dict) else {}
+            if "RPBroadcastProcessMode" in ns:
+                attributes.setdefault("RPBroadcastProcessMode", ns.pop("RPBroadcastProcessMode"))
+            attributes.setdefault("RPBroadcastProcessMode", "RPBroadcastProcessModeSampleBuffer")
+            ns["NSExtensionAttributes"] = attributes
+            ns.setdefault("NSExtensionPrincipalClass", "SampleHandler")
         info["NSExtension"] = ns
         info_path = f"{name}-Info.plist"
         write_plist(os.path.join(out, info_path), info)
