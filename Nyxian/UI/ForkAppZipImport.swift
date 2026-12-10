@@ -1,6 +1,18 @@
 /*
- Fork doctoralvarez/Nyxian — version 1.4.0
+ Fork doctoralvarez/Nyxian — version 1.4.1
  Changelog:
+  - 1.4.1 (2026-12-09 18:35 America/Mazatlan): names and owners in zips of several apps.
+    * An app folder with a generic name ("App", "Application", "Main",
+      "Sources"…) takes the name of the zip or folder it came in
+      ("DuplicaPantalla_v1_3.zip" › App → "DuplicaPantalla"); an extension
+      with a generic name ("Extension", "Widget", "Share"…) becomes
+      <app><name> ("DuplicaPantallaExtension"), so projects of different
+      apps do not get the same name.
+    * An extension that came as a zip or folder of its own, next to several
+      apps (Emisor.zip beside DuplicaPantalla.zip and other apps), was left
+      out; it now goes to the app it belongs to: the one whose name it
+      starts with, or the one with the same CFBundleDisplayName, the same
+      App Group, or the same Swift file names (ProtocoloDP.swift).
   - 1.4.0 (2026-12-09 17:32 America/Mazatlan): Broadcast Upload extensions (ReplayKit).
     A folder is one when its Info-extra.plist says
     com.apple.broadcast-services-upload, or else when its Swift code imports
@@ -67,7 +79,7 @@ enum ForkAppZipImport {
 
     struct Part {
         let folder: URL
-        let name: String
+        var name: String
         var kind: Kind
         let swiftCount: Int
     }
@@ -179,6 +191,11 @@ enum ForkAppZipImport {
         var notes: [String] = []
         let rootName = cleanName(root == temp ? zip.deletingPathExtension().lastPathComponent : root.lastPathComponent)
         let found = plans(in: root, name: rootName, notes: &notes)
+        /* 1.4.1: two apps of the zip with one name would be two projects with one name */
+        let appNames = found.compactMap { $0.parts.first(where: { $0.kind == .app })?.name }
+        for dup in Set(appNames) where appNames.filter({ $0 == dup }).count > 1 {
+            notes.append("The zip has \(appNames.filter { $0 == dup }.count) apps named \"\(dup)\" (two versions of one app?): each becomes its own project with that name.")
+        }
         guard !found.isEmpty else {
             try? fm.removeItem(at: temp)
             throw ImportError.noApp
@@ -233,14 +250,36 @@ enum ForkAppZipImport {
                 out += plans(in: inner, name: cleanName(g.lastPathComponent), notes: &notes)
             }
             let rest = children.filter { c in !groups.contains(c) }
+            var restExtensions: [Part] = []
             for c in rest {
                 let swift = swiftFiles(in: c)
                 let kind = classify(c, swift: swift)
                 if kind == .app {
-                    out.append(Plan(root: c, parts: [Part(folder: c, name: cleanName(c.lastPathComponent), kind: .app, swiftCount: swift.count)], notes: []))
+                    out.append(Plan(root: c, parts: [Part(folder: c, name: appName(c, fallback: name), kind: .app, swiftCount: swift.count)], notes: []))
+                } else if kind == .shared {
+                    notes.append("\"\(c.lastPathComponent)\" (shared code) is not inside an app's folder; it was left out.")
                 } else {
-                    notes.append("\"\(c.lastPathComponent)\" (\(kind.rawValue.lowercased())) is not inside an app's folder; it was left out.")
+                    restExtensions.append(Part(folder: c, name: cleanName(c.lastPathComponent), kind: kind, swiftCount: swift.count))
                 }
+            }
+            /* 1.4.1: an extension that came on its own goes to the app it belongs to */
+            for ext in restExtensions {
+                let scored = out.indices.compactMap { i -> (Int, Int)? in
+                    guard let app = out[i].parts.first(where: { $0.kind == .app }),
+                          !out[i].parts.contains(where: { $0.kind == ext.kind }) else { return nil }
+                    return (i, belongs(ext, to: app))
+                }
+                let candidates = scored.filter { $0.1 > 0 }
+                guard let best = candidates.max(by: { $0.1 < $1.1 }) ?? (scored.count == 1 ? scored.first : nil) else {
+                    notes.append("\"\(ext.folder.lastPathComponent)\" (\(ext.kind.rawValue.lowercased())): it is not clear which app it belongs to; it was left out.")
+                    continue
+                }
+                var plan = out[best.0]
+                var part = ext
+                if let app = plan.parts.first(where: { $0.kind == .app }) { part.name = extensionName(ext.name, app: app.name) }
+                plan.parts.append(part)
+                plan.parts.sort { order($0.kind) < order($1.kind) }
+                out[best.0] = plan
             }
             return out
         }
@@ -287,9 +326,70 @@ enum ForkAppZipImport {
             }
         }
         return apps.map { app in
-            let ps = byApp[app.name]!.sorted { order($0.kind) < order($1.kind) }
+            var ps = byApp[app.name]!.sorted { order($0.kind) < order($1.kind) }
+            /* 1.4.1: generic names: the app takes the zip's / folder's, an extension <app><name> */
+            let appNew = isGeneric(app.name) ? (apps.count == 1 ? name : name + app.name) : app.name
+            for i in ps.indices {
+                switch ps[i].kind {
+                case .app: ps[i].name = appNew
+                case .shared: break
+                default: ps[i].name = extensionName(ps[i].name, app: appNew)
+                }
+            }
             return Plan(root: root, parts: ps, notes: planNotes[app.name] ?? [])
         }
+    }
+
+    /// 1.4.1: folder names that say nothing about the app
+    private static let genericNames: Set<String> = ["app", "application", "main", "source", "sources", "src", "ios", "code",
+                                                    "project", "target", "extension", "extensions", "widget", "widgets",
+                                                    "share", "shareextension", "broadcast", "broadcastupload", "upload", "emitter"]
+    private static func isGeneric(_ name: String) -> Bool {
+        genericNames.contains(name.lowercased().replacingOccurrences(of: " ", with: ""))
+    }
+
+    /// 1.4.1: an app folder's name, or the zip's / folder's it came in when its own is generic
+    private static func appName(_ folder: URL, fallback: String) -> String {
+        let own = cleanName(folder.lastPathComponent)
+        return isGeneric(own) ? fallback : own
+    }
+
+    /// 1.4.1: an extension called "Extension" or "Widget" becomes <app><name>
+    private static func extensionName(_ name: String, app: String) -> String {
+        isGeneric(name) && !name.hasPrefix(app) ? app + name : name
+    }
+
+    /// 1.4.1: how surely an extension that came on its own belongs to an app (0: no sign)
+    private static func belongs(_ ext: Part, to app: Part) -> Int {
+        var score = 0
+        if ext.name.hasPrefix(app.name) { score += 100 }
+        func displayName(_ folder: URL) -> String? {
+            for plist in files(in: folder) where plist.pathExtension == "plist" {
+                if let n = readPlist(plist)["CFBundleDisplayName"] as? String, !n.contains("$(") {
+                    return n.lowercased().replacingOccurrences(of: " ", with: "")
+                }
+            }
+            return nil
+        }
+        if let a = displayName(app.folder), let e = displayName(ext.folder), a == e { score += 50 }
+        /* the app's App Groups, named in the extension's code or entitlements */
+        var groups: [String] = []
+        for file in files(in: app.folder) where file.pathExtension == "entitlements" || file.lastPathComponent == "AppEntitlements.plist" {
+            groups += readPlist(file)["com.apple.security.application-groups"] as? [String] ?? []
+        }
+        if !groups.isEmpty {
+            var text = ""
+            for file in files(in: ext.folder) where ["swift", "plist", "entitlements"].contains(file.pathExtension) {
+                text += (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+            }
+            if groups.contains(where: { text.contains($0) }) { score += 40 }
+        }
+        /* the same Swift files (a protocol both sides use) */
+        let common: Set<String> = ["ContentView.swift", "Info.swift", "Utils.swift", "Extensions.swift", "Constants.swift", "Models.swift"]
+        let appFiles = Set(swiftFiles(in: app.folder).map { $0.lastPathComponent }).subtracting(common)
+        let extFiles = Set(swiftFiles(in: ext.folder).map { $0.lastPathComponent }).subtracting(common)
+        score += 10 * appFiles.intersection(extFiles).count
+        return score
     }
 
     /// 1.2: "EZStats_v2.18.2" → "EZStats": no version, copy number or branch at the end of the name

@@ -5,6 +5,19 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.15.1 — 2026-12-09 18:36 (America/Mazatlan)
+
+- Import App from Zip, zips of several apps:
+  - an app folder with a generic name ("App", "Application", "Main",
+    "Sources"…) takes the name of the zip or folder it came in, instead of
+    making a project called "App"; an extension with a generic name
+    ("Extension", "Widget", "Share"…) becomes <app><name>;
+  - an extension that came as its own zip or folder next to several apps
+    (Emisor.zip beside DuplicaPantalla.zip and others) goes to its app —
+    by name, CFBundleDisplayName, App Group or shared Swift file names —
+    instead of being left out;
+  - two apps with the same name in one zip are pointed out in the summary.
+
 ## 2.15.0 — 2026-12-09 17:33 (America/Mazatlan)
 
 - **Broadcast Upload extensions (ReplayKit)**, next to widgets and Share
