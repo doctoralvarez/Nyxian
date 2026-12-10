@@ -5,6 +5,16 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.15.2 — 2026-12-09 18:47 (America/Mazatlan)
+
+- Import App from Zip: a folder that is the app's copy for Xcode / GitHub
+  (project.yml, .xcodeproj, .xcworkspace or .github — e.g.
+  "DuplicaPantalla_GitHub" with App / Extension / Compartido) is left out
+  when the Nyxian folders are next to it; it made a second app named "App".
+  With "OAD_1.17.0 EO_1.6.0 MM_1.73.0 DP_1.3.0.zip": DuplicaPantalla +
+  Emisor (Broadcast Upload), MiManuscrito + widget + Share, Échale ojo,
+  Ojo al Detalle.
+
 ## 2.15.1 — 2026-12-09 18:36 (America/Mazatlan)
 
 - Import App from Zip, zips of several apps:

@@ -1,6 +1,11 @@
 /*
- Fork doctoralvarez/Nyxian — version 1.4.1
+ Fork doctoralvarez/Nyxian — version 1.4.2
  Changelog:
+  - 1.4.2 (2026-12-09 18:46 America/Mazatlan): a folder that is an Xcode copy of the
+    app (it has a project.yml, an .xcodeproj, an .xcworkspace or a
+    .github folder, e.g. "DuplicaPantalla_GitHub" with App / Extension /
+    Compartido) is left out when the zip also has the Nyxian folders next to
+    it: it made a second app (named "App").
   - 1.4.1 (2026-12-09 18:35 America/Mazatlan): names and owners in zips of several apps.
     * An app folder with a generic name ("App", "Application", "Main",
       "Sources"…) takes the name of the zip or folder it came in
@@ -238,9 +243,25 @@ enum ForkAppZipImport {
     }
 
     /// 1.3: every app under `root`, each with its extensions and shared code
+    /// 1.4.2: a copy of the app for Xcode / GitHub (XcodeGen's project.yml, an Xcode project, a workflow)
+    private static func isXcodeCopy(_ folder: URL) -> Bool {
+        let fm = FileManager.default
+        let inner = unwrap(folder)
+        if fm.fileExists(atPath: inner.appendingPathComponent("project.yml").path) { return true }
+        if fm.fileExists(atPath: inner.appendingPathComponent(".github").path) { return true }
+        let items = (try? fm.contentsOfDirectory(atPath: inner.path)) ?? []
+        return items.contains { $0.hasSuffix(".xcodeproj") || $0.hasSuffix(".xcworkspace") }
+    }
+
     private static func plans(in root: URL, name: String, notes: inout [String]) -> [Plan] {
         let loose = hasLooseSwift(root)
-        let children = visibleItems(root).filter { isPlainFolder($0) && !swiftFiles(in: $0).isEmpty }
+        var children = visibleItems(root).filter { isPlainFolder($0) && !swiftFiles(in: $0).isEmpty }
+        /* 1.4.2: the Xcode copy goes when the Nyxian folders are next to it */
+        let xcodeCopies = children.filter { isXcodeCopy($0) }
+        if !xcodeCopies.isEmpty && xcodeCopies.count < children.count {
+            for c in xcodeCopies { notes.append("\"\(c.lastPathComponent)\" is a copy for Xcode / GitHub (project.yml, .xcodeproj or .github); it was left out.") }
+            children.removeAll { c in xcodeCopies.contains(c) }
+        }
         let groups = loose ? [] : children.filter { isGroup($0) }
         if !groups.isEmpty {
             /* app projects side by side (folders, or zips that were opened) */
@@ -284,7 +305,7 @@ enum ForkAppZipImport {
             return out
         }
 
-        let parts = childParts(root)
+        let parts = childParts(root).filter { p in children.contains(p.folder) }
         let entries = parts.filter { $0.kind != .shared }
         let apps = entries.filter { $0.kind == .app }
         if loose || entries.count <= 1 || apps.isEmpty {
