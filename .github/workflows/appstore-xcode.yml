@@ -1,5 +1,10 @@
-# fork doctoralvarez/Nyxian — version 1.9.0
+# fork doctoralvarez/Nyxian — version 1.10.0
 # Changelog:
+#  - 1.10.0 (2026-12-16 00:20 America/Mazatlan): new job "Tell Nyxian if the Mac was lost" (GitHub's Linux
+#    server): when the Mac stops in the middle (turned off, asleep, lost network: "The self-hosted runner lost
+#    communication with the server") nothing reached Nyxian, which kept showing the last progress for 75 min.
+#    Now, if no <request>-result.json was sent, this job sends one with ok=false and the reason, so Nyxian
+#    shows the failure right away.
 #  - 1.9.0 (2026-12-15 23:30 America/Mazatlan): order of Macs: 1) your Mac (self-hosted) when it is online;
 #    2) GitHub's Mac with Xcode 27 ("xcode-27", or the variable NYXIAN_APPSTORE_GITHUB_MAC); 3) if GitHub never
 #    assigns that Mac ("The job was not acquired..."), the same build runs by itself on GitHub's standard Mac
@@ -188,3 +193,52 @@ jobs:
     with:
       runs_on: '"macos-latest"'
     secrets: inherit
+
+  lost:
+    name: Tell Nyxian if the Mac was lost
+    needs: [pick-runner, xcode, xcode-backup]
+    if: ${{ always() && !startsWith(github.event.inputs.request, 'selftest-') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ secrets.SDK_REPO_TOKEN }}
+      SDK_REPO: doctoralvarez/nyxian-sdk
+      RELEASE: appstore-requests
+      REQUEST: ${{ github.event.inputs.request }}
+      MODE: ${{ github.event.inputs.mode }}
+      R_PICK: ${{ needs.pick-runner.result }}
+      R_FIRST: ${{ needs.xcode.result }}
+      R_BACKUP: ${{ needs.xcode-backup.result }}
+      RUNS_ON: ${{ needs.pick-runner.outputs.runs_on }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Send a result if the Mac never answered
+        run: |
+          [ -n "$GH_TOKEN" ] && [ -n "$REQUEST" ] || { echo "Nothing to do"; exit 0; }
+          case "$REQUEST" in *[!A-Za-z0-9._-]*) echo "::error::Bad request name"; exit 1 ;; esac
+          rid=$(gh api "repos/$SDK_REPO/releases/tags/$RELEASE" --jq '.id' 2>/dev/null || true)
+          [ -n "$rid" ] || { echo "No release; nothing to do"; exit 0; }
+          if gh api "repos/$SDK_REPO/releases/$rid/assets?per_page=100" --paginate --jq '.[].name' | grep -qx "$REQUEST-result.json"; then
+            echo "The Mac already answered; nothing to do"; exit 0
+          fi
+          echo "First Mac: $R_FIRST · backup: $R_BACKUP · runs-on: $RUNS_ON"
+          python3 - <<'PY'
+          import json, os
+          first, backup, runs_on = os.environ["R_FIRST"], os.environ["R_BACKUP"], os.environ["RUNS_ON"]
+          if "self-hosted" in runs_on:
+              why = ("Your Mac stopped in the middle of the build (turned off, asleep, or lost network). "
+                     "Keep it (and the virtual machine) awake and send it again.")
+          elif first == "cancelled" and backup in ("skipped", "cancelled", ""):
+              why = "GitHub never assigned a Mac to this build. Send it again."
+          else:
+              why = "The Mac stopped before answering. Send it again."
+          result = {"ok": False, "stage": "lost", "mode": os.environ.get("MODE", ""),
+                    "issues": [why, f"GitHub: first Mac {first}, backup {backup or 'not used'}.",
+                               "Details: " + os.environ["RUN_URL"]],
+                    "summary": ["The Mac did not finish (" + (first or "?") + ")"]}
+          name = os.environ["REQUEST"] + "-result.json"
+          json.dump(result, open(name, "w"), indent=1)
+          open(os.environ["REQUEST"] + "-log.txt", "w").write("\n".join(result["issues"]) + "\n")
+          PY
+          gh release upload "$RELEASE" -R "$SDK_REPO" "$REQUEST-result.json" "$REQUEST-log.txt" --clobber >/dev/null
+          echo "::warning::The Mac did not answer; Nyxian was told."
