@@ -21,8 +21,14 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.5.0
+ Fork doctoralvarez/Nyxian — version 1.6.0
  Changelog:
+  - 1.6.0 (2026-12-15 21:03 America/Mazatlan): an upload sent to Xcode is remembered
+    (request, app, version, build, mode, when) until its answer is read, so
+    closing Nyxian or installing another version of it does not lose it:
+    Last upload shows it again and Refresh State (or opening the screen)
+    goes on following it — the Mac, the step, the percentage, or how it
+    ended (ForkXcodeOnMac.Pending, resume()).
   - 1.5.0 (2026-12-15 20:39 America/Mazatlan): Last upload follows Xcode while it works:
     which Mac (your Mac, self-hosted, with its name — or GitHub's), the step
     and target (compiling Swift, linking, signing, uploading…), a bar with an
@@ -811,6 +817,35 @@ enum ForkXcodeOnMac {
         }
     }
 
+    /// 1.6.0: an upload sent to Xcode whose answer was not read yet (it survives closing / updating Nyxian)
+    struct Pending: Codable {
+        let request: String
+        let releaseID: Int
+        let name: String
+        let appFolder: String
+        let bundleID: String
+        let version: String
+        let build: String
+        let mode: String
+        let started: Date
+        var notes: [String]
+    }
+    private static let pendingKey = "fork.xcode.pending"
+
+    static var pending: Pending? {
+        get {
+            guard let data = UserDefaults.standard.data(forKey: pendingKey) else { return nil }
+            return try? JSONDecoder().decode(Pending.self, from: data)
+        }
+        set {
+            if let newValue, let data = try? JSONEncoder().encode(newValue) {
+                UserDefaults.standard.set(data, forKey: pendingKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: pendingKey)
+            }
+        }
+    }
+
     /// Sends the app (and the extensions its Export embeds) to Xcode on the Mac and waits for its answer
     static func send(_ app: NXProject, mode: Mode, progress: @escaping (String) -> Void) async throws -> Result {
         let fm = FileManager.default
@@ -872,12 +907,31 @@ enum ForkXcodeOnMac {
         let (d, st) = try await github("https://api.github.com/repos/\(workflowRepository)/actions/workflows/\(workflow)/dispatches", method: "POST", body: body)
         guard st == 204 else { throw failure(st, d, "Could not start the App Store (Xcode) workflow") }
 
+        /* 1.6.0: remembered until its answer is read */
+        let (version, build) = ForkPreflight.versions(app)
+        let job = Pending(request: request, releaseID: releaseID,
+                          name: app.projectConfig.displayName ?? appFolder, appFolder: appFolder,
+                          bundleID: app.projectConfig.bundleid ?? "", version: version, build: build,
+                          mode: mode.rawValue, started: Date(), notes: notes)
+        pending = job
+        return try await wait(for: job, progress: progress)
+    }
+
+    /// 1.6.0: follows an upload already sent (now, or before Nyxian was closed) until Xcode's answer
+    static func wait(for job: Pending, progress: @escaping (String) -> Void) async throws -> Result {
+        let request = job.request
+        let releaseID = job.releaseID
+        let appFolder = job.appFolder
+        let notes = job.notes
         /* the answer: <request>-result.json on the same private release */
-        let deadline = Date().addingTimeInterval(75 * 60)
-        let started = Date()
+        let deadline = job.started.addingTimeInterval(75 * 60)
+        let started = job.started
         progress("Waiting for a Mac… your Mac if it is on, GitHub's otherwise.")
+        var first = true
         while Date() < deadline {
-            try await Task.sleep(nanoseconds: 15_000_000_000)
+            /* 1.6.0: at once the first time (Refresh State), then every 15 s */
+            if !first { try await Task.sleep(nanoseconds: 15_000_000_000) }
+            first = false
             let minutes = Int(Date().timeIntervalSince(started) / 60)
             let (ad, ast) = try await github("https://api.github.com/repos/\(privateRepository)/releases/\(releaseID)/assets?per_page=100")
             guard ast == 200, let assets = json(ad) as? [[String: Any]] else { continue }
@@ -903,7 +957,7 @@ enum ForkXcodeOnMac {
                     let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("AppStoreConnect", isDirectory: true)
                     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                     /* 1.2.1: named after the app (Xcode-Fix AH-log.txt), not its project folder's ID */
-                    let appName = (app.projectConfig.displayName ?? appFolder)
+                    let appName = job.name
                         .components(separatedBy: CharacterSet(charactersIn: "/\\:?*\"<>|")).joined(separator: "-")
                     let url = folder.appendingPathComponent("Xcode-\(appName.isEmpty ? appFolder : appName)-log.txt")
                     try? ld.write(to: url)
@@ -915,6 +969,7 @@ enum ForkXcodeOnMac {
             if let statusAsset = assets.first(where: { ($0["name"] as? String) == "\(request)-status.json" }), let statusID = statusAsset["id"] as? Int {
                 _ = try? await github("https://api.github.com/repos/\(privateRepository)/releases/assets/\(statusID)", method: "DELETE")
             }
+            pending = nil
             return Result(ok: result["ok"] as? Bool ?? false,
                           stage: result["stage"] as? String ?? "",
                           xcode: result["xcode"] as? String ?? "",
@@ -922,6 +977,7 @@ enum ForkXcodeOnMac {
                           log: logURL,
                           summary: result["summary"] as? [String] ?? [])
         }
+        pending = nil
         throw ForkASCError.message("No answer from the Mac in 75 minutes: see the App Store (Xcode) workflow on GitHub.")
     }
 

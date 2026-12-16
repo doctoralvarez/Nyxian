@@ -21,8 +21,14 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.5.1
+ Fork doctoralvarez/Nyxian — version 1.6.0
  Changelog:
+  - 1.6.0 (2026-12-15 21:04 America/Mazatlan): Last upload no longer says "No upload
+    yet" after closing or updating Nyxian while an app is in Xcode or on
+    its way to App Store Connect: the upload is remembered, the screen
+    follows it again when it opens, and Refresh State shows how it is going
+    now (which Mac, step, percentage) or how it ended — failed, uploaded,
+    or Apple's processing state (VALID / INVALID / PROCESSING).
   - 1.5.1 (2026-11-23): when Apple finishes processing the build (VALID),
     Nyxian puts you in the TestFlight group "Yo" again if that failed right
     after the upload (409 "Tester(s) cannot be assigned" while no build is
@@ -992,6 +998,8 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
         super.viewDidLoad()
         title = "App Store Connect"
         tableView.keyboardDismissMode = .onDrag
+        /* 1.6.0: an upload sent to Xcode before Nyxian was closed or updated */
+        restoreXcodeStatus()
         icons = ForkASCIconCompiler.projects()
         xcodeApps = ForkXcodeOnMac.apps()
         /* 1.5.0: export compliance NO in every app that says nothing (your rule for all your apps) */
@@ -1156,7 +1164,9 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
                 cell.selectionStyle = .none
                 return cell
             case 1:
-                return actionCell("Refresh State", symbol: "arrow.clockwise", enabled: lastUploadID != nil)
+                /* 1.6.0: also an upload sent to Xcode (still on its way, or waiting for Apple) */
+                return actionCell("Refresh State", symbol: "arrow.clockwise",
+                                  enabled: lastUploadID != nil || ForkXcodeOnMac.pending != nil || savedXcodeStatus != nil)
             default:
                 let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
                 cell.textLabel?.text = statusMessages[row - 2]
@@ -1197,7 +1207,18 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
             preflightOnly = row == 1
             if !busy { pick(.ipa) }
         default:
-            if row == 1, let id = lastUploadID { follow(id, once: true) }
+            if row == 1 {
+                /* 1.6.0: Xcode first: an upload still on its way, or Apple still processing it */
+                if let job = ForkXcodeOnMac.pending {
+                    resumeXcode(job)
+                } else if let saved = savedXcodeStatus, saved.waitingForApple {
+                    refreshApple(saved)
+                } else if let id = lastUploadID {
+                    follow(id, once: true)
+                } else if let saved = savedXcodeStatus {
+                    setStatus(saved.text, messages: saved.messages, follow: true)
+                }
+            }
         }
     }
 
@@ -1440,6 +1461,8 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
                 }
                 lastUploadID = id
                 UserDefaults.standard.set(id, forKey: "fork.asc.lastUpload")
+                /* 1.6.0: this upload is the last one now, not the one sent to Xcode */
+                UserDefaults.standard.removeObject(forKey: Self.xcodeStatusKey)
                 busy = false
                 setStatus("Uploaded. Apple is processing the build…", messages: notes)
                 follow(id, once: false, extra: notes)
@@ -1514,55 +1537,155 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
                 let result = try await ForkXcodeOnMac.send(fresh, mode: mode) { text in
                     Task { @MainActor in self.setStatus("\(name): \(text)", follow: true) }
                 }
-                self.busy = false
-                var messages: [String] = []
-                if !result.xcode.isEmpty { messages.append(result.xcode) }
-                /* 1.4.0: how it went, in Xcode's own words when the log has them */
-                let where_ = result.log.map { "Files › On My iPad › Nyxian › AppStoreConnect › \($0.lastPathComponent)" } ?? "the App Store (Xcode) workflow on GitHub"
-                if result.ok {
-                    messages += result.summary.isEmpty ? (mode == .check ? ["✅ ** ARCHIVE SUCCEEDED **"] : ["✅ ** ARCHIVE SUCCEEDED **", "✅ Upload succeeded"]) : result.summary.map { "✅ " + $0 }
-                } else {
-                    let failed = result.summary.filter { $0.contains("FAILED") || $0.localizedCaseInsensitiveContains("failed") }
-                    let stage = ["project": "making the Xcode project", "archive": "the archive (build)", "upload": "signing and uploading", "start": "getting the projects"][result.stage] ?? result.stage
-                    messages.append(failed.isEmpty ? "❌ Error in \(stage)" : failed.map { "❌ " + $0 }.joined(separator: "\n"))
-                    messages.append("See the log: \(where_)")
-                }
-                messages += result.issues
-                if result.ok && result.log != nil { messages.append("Full Xcode log: \(where_)") }
-                guard result.ok else {
-                    self.setStatus("\(name): ❌ Xcode stopped in \(["project": "the Xcode project", "archive": "the build", "upload": "signing / upload", "start": "the start"][result.stage] ?? result.stage).", messages: messages, follow: true)
-                    return
-                }
-                if mode == .check {
-                    self.setStatus("\(name): ✅ Xcode built the archive (not signed, not uploaded).", messages: messages, follow: true)
-                    return
-                }
-                self.setStatus("\(name) \(version) (\(build)): ✅ uploaded by Xcode. Apple is processing it…", messages: messages, follow: true)
-                /* 1.5.0: TestFlight group "Yo" with automatic distribution, you in it */
-                messages += await ForkTestFlight.ensureInternalGroup(bundleID: fresh.projectConfig.bundleid ?? "")
-                self.setStatus("\(name) \(version) (\(build)): ✅ uploaded by Xcode. Apple is processing it…", messages: messages, follow: true)
-                let deadline = Date().addingTimeInterval(45 * 60)
-                while !Task.isCancelled && Date() < deadline {
-                    try? await Task.sleep(nanoseconds: 30_000_000_000)
-                    guard let state = try? await ForkXcodeOnMac.processingState(bundleID: fresh.projectConfig.bundleid ?? "", version: version, build: build) else { continue }
-                    switch state {
-                    case "VALID":
-                        /* 1.5.1: Apple refuses testers while no build is ready; try again now */
-                        if messages.contains(where: { $0.hasPrefix("TestFlight:") && ($0.contains("409") || $0.contains("cannot be assigned") || $0.contains("once the build is ready")) }) {
-                            messages += await ForkTestFlight.ensureInternalGroup(bundleID: fresh.projectConfig.bundleid ?? "")
-                        }
-                        self.setStatus("\(name) \(version) (\(build)): ✅ ready in App Store Connect and TestFlight.", messages: messages, follow: true)
-                        return
-                    case "INVALID", "FAILED":
-                        self.setStatus("\(name) \(version) (\(build)): ❌ Apple marked the build \(state). Its e-mail says why.", messages: messages, follow: true)
-                        return
-                    default:
-                        self.setStatus("\(name) \(version) (\(build)): Apple's state \(state)…", messages: messages)
-                    }
-                }
+                await self.finishXcode(result, name: name, version: version, build: build,
+                                       bundleID: fresh.projectConfig.bundleid ?? "", mode: mode)
             } catch {
                 self.busy = false
                 self.setStatus("\(name): \(error.localizedDescription)", messages: [])
+                self.saveXcodeStatus(bundleID: fresh.projectConfig.bundleid ?? "", version: version, build: build, mode: mode, waitingForApple: false)
+            }
+        }
+    }
+
+    /// 1.6.0: an upload sent before Nyxian was closed or updated: follow it again (Refresh State, or on opening)
+    private func resumeXcode(_ job: ForkXcodeOnMac.Pending) {
+        let mode = ForkXcodeOnMac.Mode(rawValue: job.mode) ?? .upload
+        busy = true
+        pollTask?.cancel()
+        setStatus("\(job.name): looking for Xcode's progress…", messages: [], follow: true)
+        pollTask = Task { @MainActor in
+            do {
+                let result = try await ForkXcodeOnMac.wait(for: job) { text in
+                    Task { @MainActor in self.setStatus("\(job.name): \(text)", follow: true) }
+                }
+                await self.finishXcode(result, name: job.name, version: job.version, build: job.build, bundleID: job.bundleID, mode: mode)
+            } catch {
+                self.busy = false
+                self.setStatus("\(job.name): \(error.localizedDescription)", messages: [])
+                self.saveXcodeStatus(bundleID: job.bundleID, version: job.version, build: job.build, mode: mode, waitingForApple: false)
+            }
+        }
+    }
+
+    /// 1.6.0: what Last upload showed, kept for the next time the screen opens
+    private struct XcodeStatus: Codable {
+        let text: String
+        let messages: [String]
+        let bundleID: String
+        let version: String
+        let build: String
+        let mode: String
+        /* uploaded, Apple still processing it: Refresh State asks Apple again */
+        let waitingForApple: Bool
+    }
+    private static let xcodeStatusKey = "fork.xcode.lastStatus"
+
+    private func saveXcodeStatus(bundleID: String, version: String, build: String, mode: ForkXcodeOnMac.Mode, waitingForApple: Bool) {
+        let saved = XcodeStatus(text: status, messages: statusMessages, bundleID: bundleID, version: version, build: build,
+                                mode: mode.rawValue, waitingForApple: waitingForApple)
+        if let data = try? JSONEncoder().encode(saved) { UserDefaults.standard.set(data, forKey: Self.xcodeStatusKey) }
+    }
+
+    private var savedXcodeStatus: XcodeStatus? {
+        guard let data = UserDefaults.standard.data(forKey: Self.xcodeStatusKey) else { return nil }
+        return try? JSONDecoder().decode(XcodeStatus.self, from: data)
+    }
+
+    /// 1.6.0: on opening the screen: an upload still on its way is followed again; else how the last one ended
+    private func restoreXcodeStatus() {
+        if let job = ForkXcodeOnMac.pending {
+            let f = DateFormatter()
+            f.dateStyle = .none
+            f.timeStyle = .short
+            status = "\(job.name) \(job.version) (\(job.build)): sent to Xcode at \(f.string(from: job.started)). Looking for its progress…"
+            resumeXcode(job)
+        } else if let saved = savedXcodeStatus, lastUploadID == nil || status.isEmpty {
+            status = saved.text
+            statusMessages = saved.messages
+        }
+    }
+
+    /// 1.6.0: uploaded, Apple was still processing it: ask again
+    private func refreshApple(_ saved: XcodeStatus) {
+        pollTask?.cancel()
+        /* the app's name: what comes before " <version> (<build)" or before ":" */
+        let marker = " \(saved.version) (\(saved.build))"
+        let name = saved.text.range(of: marker).map { String(saved.text[..<$0.lowerBound]) }
+            ?? saved.text.components(separatedBy: ":").first ?? "App"
+        pollTask = Task { @MainActor in
+            guard let state = try? await ForkXcodeOnMac.processingState(bundleID: saved.bundleID, version: saved.version, build: saved.build) else {
+                self.setStatus(saved.text + "\n(Apple's state could not be read now.)", messages: saved.messages, follow: true)
+                return
+            }
+            let mode = ForkXcodeOnMac.Mode(rawValue: saved.mode) ?? .upload
+            switch state {
+            case "VALID":
+                self.setStatus("\(name) \(saved.version) (\(saved.build)): ✅ ready in App Store Connect and TestFlight.", messages: saved.messages, follow: true)
+                self.saveXcodeStatus(bundleID: saved.bundleID, version: saved.version, build: saved.build, mode: mode, waitingForApple: false)
+            case "INVALID", "FAILED":
+                self.setStatus("\(name) \(saved.version) (\(saved.build)): ❌ Apple marked the build \(state). Its e-mail says why.", messages: saved.messages, follow: true)
+                self.saveXcodeStatus(bundleID: saved.bundleID, version: saved.version, build: saved.build, mode: mode, waitingForApple: false)
+            default:
+                self.setStatus("\(name) \(saved.version) (\(saved.build)): Apple's state \(state)…", messages: saved.messages, follow: true)
+                self.saveXcodeStatus(bundleID: saved.bundleID, version: saved.version, build: saved.build, mode: mode, waitingForApple: true)
+            }
+        }
+    }
+
+    /// How Xcode's answer is shown; after an upload, Apple's processing is followed
+    private func finishXcode(_ result: ForkXcodeOnMac.Result, name: String, version: String, build: String, bundleID: String, mode: ForkXcodeOnMac.Mode) async {
+        self.busy = false
+        var messages: [String] = []
+        if !result.xcode.isEmpty { messages.append(result.xcode) }
+        /* 1.4.0: how it went, in Xcode's own words when the log has them */
+        let where_ = result.log.map { "Files › On My iPad › Nyxian › AppStoreConnect › \($0.lastPathComponent)" } ?? "the App Store (Xcode) workflow on GitHub"
+        if result.ok {
+            messages += result.summary.isEmpty ? (mode == .check ? ["✅ ** ARCHIVE SUCCEEDED **"] : ["✅ ** ARCHIVE SUCCEEDED **", "✅ Upload succeeded"]) : result.summary.map { "✅ " + $0 }
+        } else {
+            let failed = result.summary.filter { $0.contains("FAILED") || $0.localizedCaseInsensitiveContains("failed") }
+            let stage = ["project": "making the Xcode project", "archive": "the archive (build)", "upload": "signing and uploading", "start": "getting the projects"][result.stage] ?? result.stage
+            messages.append(failed.isEmpty ? "❌ Error in \(stage)" : failed.map { "❌ " + $0 }.joined(separator: "\n"))
+            messages.append("See the log: \(where_)")
+        }
+        messages += result.issues
+        if result.ok && result.log != nil { messages.append("Full Xcode log: \(where_)") }
+        func keep(_ waiting: Bool) { self.saveXcodeStatus(bundleID: bundleID, version: version, build: build, mode: mode, waitingForApple: waiting) }
+        guard result.ok else {
+            self.setStatus("\(name): ❌ Xcode stopped in \(["project": "the Xcode project", "archive": "the build", "upload": "signing / upload", "start": "the start"][result.stage] ?? result.stage).", messages: messages, follow: true)
+            keep(false)
+            return
+        }
+        if mode == .check {
+            self.setStatus("\(name): ✅ Xcode built the archive (not signed, not uploaded).", messages: messages, follow: true)
+            keep(false)
+            return
+        }
+        self.setStatus("\(name) \(version) (\(build)): ✅ uploaded by Xcode. Apple is processing it…", messages: messages, follow: true)
+        keep(true)
+        /* 1.5.0: TestFlight group "Yo" with automatic distribution, you in it */
+        messages += await ForkTestFlight.ensureInternalGroup(bundleID: bundleID)
+        self.setStatus("\(name) \(version) (\(build)): ✅ uploaded by Xcode. Apple is processing it…", messages: messages, follow: true)
+        keep(true)
+        let deadline = Date().addingTimeInterval(45 * 60)
+        while !Task.isCancelled && Date() < deadline {
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
+            guard let state = try? await ForkXcodeOnMac.processingState(bundleID: bundleID, version: version, build: build) else { continue }
+            switch state {
+            case "VALID":
+                /* 1.5.1: Apple refuses testers while no build is ready; try again now */
+                if messages.contains(where: { $0.hasPrefix("TestFlight:") && ($0.contains("409") || $0.contains("cannot be assigned") || $0.contains("once the build is ready")) }) {
+                    messages += await ForkTestFlight.ensureInternalGroup(bundleID: bundleID)
+                }
+                self.setStatus("\(name) \(version) (\(build)): ✅ ready in App Store Connect and TestFlight.", messages: messages, follow: true)
+                keep(false)
+                return
+            case "INVALID", "FAILED":
+                self.setStatus("\(name) \(version) (\(build)): ❌ Apple marked the build \(state). Its e-mail says why.", messages: messages, follow: true)
+                keep(false)
+                return
+            default:
+                self.setStatus("\(name) \(version) (\(build)): Apple's state \(state)…", messages: messages)
+                keep(true)
             }
         }
     }

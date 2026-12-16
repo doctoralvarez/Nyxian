@@ -5,6 +5,15 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.16.1 — 2026-12-15 21:04 (America/Mazatlan)
+
+- App Store Connect › Last upload no longer says "No upload yet" after you
+  close Nyxian or install another version while an app is still in Xcode or
+  on its way to App Store Connect. The upload sent to Xcode is remembered
+  until its answer is read: opening the screen follows it again, and
+  **Refresh State** shows how it is going now (which Mac, step, percentage)
+  or how it ended (failed, uploaded, Apple's VALID / INVALID / PROCESSING).
+
 ## 2.16.0 — 2026-12-15 20:39 (America/Mazatlan)
 
 - Settings › App Store Connect › **Last upload** follows Xcode while it works
