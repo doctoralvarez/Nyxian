@@ -1,5 +1,10 @@
-# fork doctoralvarez/Nyxian — version 1.7.0
+# fork doctoralvarez/Nyxian — version 1.8.0
 # Changelog:
+#  - 1.8.0 (2026-12-15 21:45 America/Mazatlan): when your Mac is off, App Store uploads go to GitHub's
+#    standard Mac (macos-latest) instead of the "xcode-27" image, which was often not assigned ("The job was
+#    not acquired by Runner of type hosted") and is shared with Build iOS App. On a GitHub Mac the newest
+#    installed Xcode is selected and must be 26 or newer (App Store SDK requirement). The repository
+#    variable NYXIAN_APPSTORE_GITHUB_MAC can set another GitHub Mac label (e.g. xcode-27).
 #  - 1.7.0 (2026-12-15 20:39 America/Mazatlan): progress for Nyxian's Last upload. A
 #    <request>-status.json on the private release says which Mac builds (yours,
 #    self-hosted, with its name, or GitHub's), the step, the target and an
@@ -98,13 +103,17 @@ jobs:
       - id: pick
         env:
           WANT: ${{ vars.NYXIAN_RUNNER }}
+          GITHUB_MAC_LABEL: ${{ vars.NYXIAN_APPSTORE_GITHUB_MAC }}
           STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
           SDK_TOKEN: ${{ secrets.SDK_REPO_TOKEN }}
           REQUEST: ${{ github.event.inputs.request }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          github_mac='"xcode-27"'
+          # 1.8.0: GitHub's standard Mac (more available than xcode-27); a repository variable can change it
+          label="${GITHUB_MAC_LABEL:-macos-latest}"
+          case "$label" in *[!A-Za-z0-9._-]*|"") label="macos-latest" ;; esac
+          github_mac="\"$label\""
           if [ "$WANT" = "macos-latest" ]; then github_mac='"macos-latest"'; fi
           own_mac='["self-hosted","macOS","ARM64"]'
           choice="$github_mac"
@@ -168,6 +177,22 @@ jobs:
           if ! printf '%s' "$REQUEST" | grep -Eq '^[A-Za-z0-9-]{8,64}$'; then echo "::error::Bad request ID"; exit 1; fi
           case "$MODE" in upload|check) ;; *) echo "::error::Mode must be upload or check"; exit 1 ;; esac
           if [ -z "$GH_TOKEN" ]; then echo "::error::The secret SDK_REPO_TOKEN is missing"; exit 1; fi
+
+      - name: Pick Xcode (GitHub's Mac)
+        if: runner.environment == 'github-hosted'
+        run: |
+          # The newest Xcode installed on the image; the App Store needs Xcode 26 or newer
+          best=$(ls -d /Applications/Xcode_*.app /Applications/Xcode.app 2>/dev/null \
+            | while read -r a; do v=$(defaults read "$a/Contents/Info" CFBundleShortVersionString 2>/dev/null || echo 0); echo "$v $a"; done \
+            | sort -V | tail -1)
+          app="${best#* }"; ver="${best%% *}"
+          if [ -n "$app" ] && [ -d "$app" ]; then sudo xcode-select -s "$app/Contents/Developer"; fi
+          xcodebuild -version
+          major="${ver%%.*}"
+          if [ -z "$major" ] || [ "$major" -lt 26 ] 2>/dev/null; then
+            echo "::error::GitHub's Mac has Xcode $ver; the App Store needs Xcode 26 or newer. Set the repository variable NYXIAN_APPSTORE_GITHUB_MAC to xcode-27 or turn on your Mac."
+            exit 1
+          fi
 
       - uses: actions/checkout@v4
         with:
