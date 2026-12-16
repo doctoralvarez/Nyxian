@@ -5,6 +5,23 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.16.0 — 2026-12-15 20:39 (America/Mazatlan)
+
+- Settings › App Store Connect › **Last upload** follows Xcode while it works
+  (Xcode on Mac):
+  - which Mac builds: 🖥 your Mac with its name (self-hosted) or ☁️ GitHub's
+    Mac — already while it waits for it;
+  - the step and target: getting the projects, Xcode project, compiling
+    Swift / linking / signing per target, distribution signing, upload;
+  - a bar with an approximate percentage and the minutes, every 15 s.
+    During the archive the percentage counts the targets linked and
+    estimates the current one by time (in Release Xcode does not say how
+    many files are left); during the upload it is Xcode's own "Progress N%"
+    when it prints it.
+- The App Store (Xcode) workflow writes `<request>-status.json` on the
+  private release for it (tools/fork/appstore/progress.py) and removes it
+  at the end.
+
 ## 2.15.2 — 2026-12-09 18:47 (America/Mazatlan)
 
 - Import App from Zip: a folder that is the app's copy for Xcode / GitHub

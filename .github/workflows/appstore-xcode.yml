@@ -1,5 +1,11 @@
-# fork doctoralvarez/Nyxian — version 1.6.1
+# fork doctoralvarez/Nyxian — version 1.7.0
 # Changelog:
+#  - 1.7.0 (2026-12-15 20:39 America/Mazatlan): progress for Nyxian's Last upload. A
+#    <request>-status.json on the private release says which Mac builds (yours,
+#    self-hosted, with its name, or GitHub's), the step, the target and an
+#    approximate percentage: queued → projects → Xcode project → archive
+#    (followed every 15 s while xcodebuild runs) → signing → upload (Xcode's
+#    own "Progress N%" lines) (tools/fork/appstore/progress.py).
 #  - 1.6.1 (2026-12-15 17:45 America/Mazatlan): Ruby 2.6 compatible (the Ruby that macOS ships, used by the
 #    self-hosted Mac): no endless method definitions (def x(s) = ...), which failed "Check the App Store
 #    Connect key" with "syntax error, unexpected '='" on Maquina-virtual-de-Jesus.
@@ -93,6 +99,8 @@ jobs:
         env:
           WANT: ${{ vars.NYXIAN_RUNNER }}
           STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+          SDK_TOKEN: ${{ secrets.SDK_REPO_TOKEN }}
+          REQUEST: ${{ github.event.inputs.request }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
@@ -133,6 +141,15 @@ jobs:
           fi
           echo "runs_on=$choice" >> "$GITHUB_OUTPUT"
           echo "Builds on: $choice"
+          # 1.7.0: Nyxian's Last upload shows where it goes while it waits for that Mac
+          case "$REQUEST" in selftest-*|"") ;; *)
+            if [ -n "$SDK_TOKEN" ]; then
+              case "$choice" in *self-hosted*) who="Waiting for your Mac (self-hosted)"; sh=true ;; *) who="Waiting for GitHub's Mac ($(echo "$choice" | tr -d '"'))"; sh=false ;; esac
+              printf '{"selfHosted":%s,"runner":"","machine":"","stage":"queued","percent":2,"text":"%s","target":"","started":%s,"updated":%s}' \
+                "$sh" "$who" "$(date +%s)" "$(date +%s)" > "$RUNNER_TEMP/$REQUEST-status.json"
+              GH_TOKEN="$SDK_TOKEN" gh release upload appstore-requests -R doctoralvarez/nyxian-sdk "$RUNNER_TEMP/$REQUEST-status.json" --clobber >/dev/null 2>&1 || true
+            fi ;;
+          esac
 
   xcode:
     name: Xcode
@@ -191,6 +208,7 @@ jobs:
           ditto -x -k "$WORK/$REQUEST.zip" "$WORK/request"
           test -f "$WORK/request/manifest.json"
           echo "Request unpacked"
+          python3 nyxian/tools/fork/appstore/progress.py set projects 6 "Projects received" || true
 
       - name: Make the Xcode project
         env:
@@ -200,6 +218,7 @@ jobs:
           printf '{"ok":false,"stage":"project"}' > "$WORK/out/result.json"
           brew list xcodegen >/dev/null 2>&1 || brew install xcodegen >/dev/null 2>&1
           python3 nyxian/tools/fork/appstore/make_project.py "$WORK/request" "$WORK/request" > "$WORK/scheme.txt" 2> "$WORK/out/log.txt"
+          python3 nyxian/tools/fork/appstore/progress.py set project 8 "Making the Xcode project" || true
           (cd "$WORK/request" && xcodegen generate --spec project.yml) >> "$WORK/out/log.txt" 2>&1
           echo "Xcode project ready"
 
@@ -307,7 +326,16 @@ jobs:
           ARGS=(-project "$SCHEME.xcodeproj" -scheme "$SCHEME" -configuration Release -destination "generic/platform=iOS" -archivePath "$WORK/App.xcarchive")
           # unsigned in both modes: signing at archive time would make Xcode create
           # iOS App Development profiles with the key, which Apple refuses
-          xcodebuild archive "${ARGS[@]}" CODE_SIGNING_ALLOWED=NO >> "$WORK/out/log.txt" 2>&1
+          python3 "$GITHUB_WORKSPACE/nyxian/tools/fork/appstore/progress.py" set archive 10 "Xcode is building (archive)" || true
+          # 1.7.0: followed while it runs, for Nyxian's Last upload
+          xcodebuild archive "${ARGS[@]}" CODE_SIGNING_ALLOWED=NO >> "$WORK/out/log.txt" 2>&1 &
+          XPID=$!
+          python3 "$GITHUB_WORKSPACE/nyxian/tools/fork/appstore/progress.py" watch archive "$XPID" &
+          WPID=$!
+          RC=0; wait "$XPID" || RC=$?
+          kill "$WPID" 2>/dev/null || true
+          [ "$RC" -eq 0 ] || exit "$RC"
+          python3 "$GITHUB_WORKSPACE/nyxian/tools/fork/appstore/progress.py" set archive 75 "Archive done" || true
           # the archive has to hold the app's executable, or there is nothing to sign
           APP=$(ls -d "$WORK/App.xcarchive/Products/Applications/"*.app 2>/dev/null | head -1)
           EXE=$( [ -n "$APP" ] && /usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP/Info.plist" 2>/dev/null )
@@ -343,6 +371,7 @@ jobs:
         if: github.event.inputs.mode != 'check'
         run: |
           printf '{"ok":false,"stage":"signing"}' > "$WORK/out/result.json"
+          python3 nyxian/tools/fork/appstore/progress.py set signing 78 "Distribution certificate and App Store profiles" || true
           APP=$(ls -d "$WORK/App.xcarchive/Products/Applications/"*.app | head -1)
           BUNDLES=()
           for B in "$APP" "$APP"/PlugIns/*.appex "$APP"/Extensions/*.appex; do
@@ -374,10 +403,19 @@ jobs:
           printf '{"ok":false,"stage":"upload"}' > "$WORK/out/result.json"
           # manual signature with the certificate and profiles of the previous step;
           # the key only authenticates the upload
+          python3 nyxian/tools/fork/appstore/progress.py set upload 85 "Signing and uploading to App Store Connect" || true
+          # 1.7.0: followed while it runs (Xcode prints "Progress N%: …")
           xcodebuild -exportArchive -archivePath "$WORK/App.xcarchive" -exportPath "$WORK/export" \
             -exportOptionsPlist "$WORK/sign/ExportOptions-manual.plist" \
             -authenticationKeyPath "$WORK/key/AuthKey_$ASC_KID.p8" -authenticationKeyID "$ASC_KID" -authenticationKeyIssuerID "$ASC_ISS" \
-            >> "$WORK/out/log.txt" 2>&1
+            >> "$WORK/out/log.txt" 2>&1 &
+          XPID=$!
+          python3 nyxian/tools/fork/appstore/progress.py watch upload "$XPID" &
+          WPID=$!
+          RC=0; wait "$XPID" || RC=$?
+          kill "$WPID" 2>/dev/null || true
+          [ "$RC" -eq 0 ] || exit "$RC"
+          python3 nyxian/tools/fork/appstore/progress.py set upload 99 "Uploaded to App Store Connect" || true
           echo "Uploaded"
 
       - name: Report (private repository)
@@ -441,7 +479,10 @@ jobs:
       - name: Clean up
         if: always()
         run: |
-          case "$REQUEST" in selftest-*) ;; *) gh release delete-asset "$RELEASE" "$REQUEST.zip" -R "$SDK_REPO" -y >/dev/null 2>&1 || true ;; esac
+          case "$REQUEST" in selftest-*) ;; *)
+            gh release delete-asset "$RELEASE" "$REQUEST.zip" -R "$SDK_REPO" -y >/dev/null 2>&1 || true
+            gh release delete-asset "$RELEASE" "$REQUEST-status.json" -R "$SDK_REPO" -y >/dev/null 2>&1 || true ;;
+          esac
           # the certificate and profiles made for this upload go away again
           if [ -n "$WORK" ] && [ -f "$WORK/sign/cleanup.json" ] && [ -f nyxian/tools/fork/appstore/api_signing.rb ]; then
             ruby nyxian/tools/fork/appstore/api_signing.rb cleanup "$WORK" || true

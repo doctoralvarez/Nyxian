@@ -21,8 +21,14 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.4.1
+ Fork doctoralvarez/Nyxian — version 1.5.0
  Changelog:
+  - 1.5.0 (2026-12-15 20:39 America/Mazatlan): Last upload follows Xcode while it works:
+    which Mac (your Mac, self-hosted, with its name — or GitHub's), the step
+    and target (compiling Swift, linking, signing, uploading…), a bar with an
+    approximate percentage and the minutes, read every 15 s from
+    <request>-status.json that the App Store (Xcode) workflow writes on the
+    private release. The upload's percentage is Xcode's own when it prints it.
   - 1.4.1 (2026-11-23): TestFlight: Apple answers 409 "Tester(s) cannot be
     assigned" while the app has no processed build yet; Nyxian says it will
     add you once the build is ready (and does, see ForkAppStoreConnect 1.5.1).
@@ -869,12 +875,22 @@ enum ForkXcodeOnMac {
         /* the answer: <request>-result.json on the same private release */
         let deadline = Date().addingTimeInterval(75 * 60)
         let started = Date()
+        progress("Waiting for a Mac… your Mac if it is on, GitHub's otherwise.")
         while Date() < deadline {
-            try await Task.sleep(nanoseconds: 20_000_000_000)
+            try await Task.sleep(nanoseconds: 15_000_000_000)
             let minutes = Int(Date().timeIntervalSince(started) / 60)
-            progress("Xcode on the Mac is working (\(minutes) min)… your Mac if it is on, GitHub's otherwise.")
             let (ad, ast) = try await github("https://api.github.com/repos/\(privateRepository)/releases/\(releaseID)/assets?per_page=100")
             guard ast == 200, let assets = json(ad) as? [[String: Any]] else { continue }
+            /* 1.5.0: where and how far Xcode is (<request>-status.json) */
+            if let statusAsset = assets.first(where: { ($0["name"] as? String) == "\(request)-status.json" }),
+               let statusID = statusAsset["id"] as? Int {
+                let (sd, sst) = try await github("https://api.github.com/repos/\(privateRepository)/releases/assets/\(statusID)", accept: "application/octet-stream")
+                if sst == 200, let status = json(sd) as? [String: Any] {
+                    progress(describe(status, minutes: minutes))
+                }
+            } else {
+                progress("Waiting for a Mac (\(minutes) min)… your Mac if it is on, GitHub's otherwise.")
+            }
             guard let resultAsset = assets.first(where: { ($0["name"] as? String) == "\(request)-result.json" }),
                   let resultID = resultAsset["id"] as? Int else { continue }
             let (rd, rst) = try await github("https://api.github.com/repos/\(privateRepository)/releases/assets/\(resultID)", accept: "application/octet-stream")
@@ -896,6 +912,9 @@ enum ForkXcodeOnMac {
                 _ = try? await github("https://api.github.com/repos/\(privateRepository)/releases/assets/\(logID)", method: "DELETE")
             }
             _ = try? await github("https://api.github.com/repos/\(privateRepository)/releases/assets/\(resultID)", method: "DELETE")
+            if let statusAsset = assets.first(where: { ($0["name"] as? String) == "\(request)-status.json" }), let statusID = statusAsset["id"] as? Int {
+                _ = try? await github("https://api.github.com/repos/\(privateRepository)/releases/assets/\(statusID)", method: "DELETE")
+            }
             return Result(ok: result["ok"] as? Bool ?? false,
                           stage: result["stage"] as? String ?? "",
                           xcode: result["xcode"] as? String ?? "",
@@ -904,6 +923,32 @@ enum ForkXcodeOnMac {
                           summary: result["summary"] as? [String] ?? [])
         }
         throw ForkASCError.message("No answer from the Mac in 75 minutes: see the App Store (Xcode) workflow on GitHub.")
+    }
+
+    /// 1.5.0: "Your Mac “Name” (self-hosted)" / "GitHub's Mac", the step and a bar with the percentage
+    static func describe(_ status: [String: Any], minutes: Int) -> String {
+        let selfHosted = status["selfHosted"] as? Bool ?? false
+        let machine = (status["machine"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        let runner = (status["runner"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        let name = machine.isEmpty ? runner : machine
+        let mac: String
+        if selfHosted {
+            mac = "🖥 Your Mac" + (name.isEmpty ? "" : " “\(name)”") + " (self-hosted)"
+        } else {
+            mac = "☁️ GitHub's Mac" + (runner.isEmpty ? "" : " (\(runner))")
+        }
+        let stages = ["queued": "Waiting", "projects": "Getting the projects", "project": "Xcode project",
+                      "archive": "Building (archive)", "signing": "Signing", "upload": "Upload to App Store Connect"]
+        let stage = stages[status["stage"] as? String ?? ""] ?? (status["stage"] as? String ?? "")
+        let text = status["text"] as? String ?? ""
+        let percent = max(0, min(100, (status["percent"] as? NSNumber)?.intValue ?? 0))
+        let filled = percent / 10
+        let bar = String(repeating: "▓", count: filled) + String(repeating: "░", count: 10 - filled)
+        var elapsed = minutes
+        if let start = (status["started"] as? NSNumber)?.doubleValue, start > 0 {
+            elapsed = max(0, Int((Date().timeIntervalSince1970 - start) / 60))
+        }
+        return "\(mac)\n\(stage): \(text)\n\(bar) ≈\(percent)% · \(elapsed) min"
     }
 
     /// The build in App Store Connect after an upload: PROCESSING, VALID, INVALID…
