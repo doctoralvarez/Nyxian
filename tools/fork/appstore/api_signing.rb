@@ -1,4 +1,5 @@
-# api_signing.rb — fork doctoralvarez/Nyxian — version 1.0.0 (2026-11-23)
+# api_signing.rb — fork doctoralvarez/Nyxian — version 1.0.1 (2026-12-15 17:45 America/Mazatlan)
+# 1.0.1: Ruby 2.6 compatible (macOS system Ruby on the self-hosted Mac): no endless method definitions.
 #
 # App Store signing through the App Store Connect API, for the App Store (Xcode)
 # workflow. Xcode's own automatic signing with an API key fails for this team
@@ -24,8 +25,8 @@ require "securerandom"
 
 WORK = ARGV[1]
 LOG = File.join(WORK, "out", "log.txt")
-def log(m) = File.open(LOG, "a") { |f| f.puts m }
-def b64(s) = Base64.urlsafe_encode64(s, padding: false)
+def log(m); File.open(LOG, "a") { |f| f.puts m }; end
+def b64(s); Base64.urlsafe_encode64(s, padding: false); end
 
 def jwt
   key = OpenSSL::PKey.read(File.read(File.join(WORK, "key", "AuthKey_#{ENV["ASC_KID"]}.p8")))
@@ -48,7 +49,7 @@ def api(method, path, body = nil)
   [res.code.to_i, data]
 end
 
-def errors(data) = (data["errors"] || []).map { |x| [x["code"], x["detail"] || x["title"]].compact.join(": ") }.join(" | ")
+def errors(data); (data["errors"] || []).map { |x| [x["code"], x["detail"] || x["title"]].compact.join(": ") }.join(" | "); end
 
 def setup(team, bundles)
   dir = File.join(WORK, "sign")
