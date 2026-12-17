@@ -1,5 +1,9 @@
-# fork doctoralvarez/Nyxian — version 1.1.0 (2026-12-16 17:55 America/Mazatlan)
+# fork doctoralvarez/Nyxian — version 1.2.0 (2026-12-17 16:20 America/Mazatlan)
 # Changelog:
+#  - 1.2.0 (2026-12-17 16:20 America/Mazatlan): "the Apple Distribution certificate could not be added to the
+#    keychain" on your own Mac: a fresh macOS lacks Apple's intermediate certificates (WWDR G3/G4), so the
+#    certificate was in the keychain but not valid. They are downloaded from apple.com and added to the
+#    upload keychain; if it still fails, the log shows what the keychain has.
 #  - 1.1.0 (2026-12-16 17:55): the Apple Distribution certificate is kept (encrypted) in the private
 #    release "appstore-signing" of the private repository and reused by every upload, instead of being
 #    created and revoked each time (each revocation sent Apple's "Your Certificate Has Been Revoked").
@@ -303,7 +307,16 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCPASS" "$KC" >/dev/null
           security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
           echo "KC=$KC" >> "$GITHUB_ENV"
+          # 1.2.0: Apple's intermediate certificates (a fresh macOS, like a self-hosted Mac, may not have them)
+          for CA in AppleWWDRCAG3 AppleWWDRCAG4; do
+            if curl -fsSL "https://www.apple.com/certificateauthority/$CA.cer" -o "$WORK/sign/$CA.cer"; then
+              security import "$WORK/sign/$CA.cer" -k "$KC" >/dev/null 2>&1 || true
+            fi
+          done
           IDS=$(security find-identity -v -p codesigning "$KC" | grep -c "Apple Distribution" || true)
+          if [ "$IDS" -lt 1 ]; then
+            { echo "Keychain (all identities):"; security find-identity -p codesigning "$KC" 2>&1 | head -8; } >> "$WORK/out/log.txt"
+          fi
           echo "API signing: $IDS Apple Distribution identity in the keychain" >> "$WORK/out/log.txt"
           [ "$IDS" -ge 1 ] || { echo "error: the Apple Distribution certificate could not be added to the keychain" >> "$WORK/out/log.txt"; exit 1; }
           echo "Signing ready"
