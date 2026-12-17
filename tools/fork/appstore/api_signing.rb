@@ -1,4 +1,10 @@
-# api_signing.rb — fork doctoralvarez/Nyxian — version 1.0.1 (2026-12-15 17:45 America/Mazatlan)
+# api_signing.rb — fork doctoralvarez/Nyxian — version 1.1.0 (2026-12-16 17:55 America/Mazatlan)
+# 1.1.0 (2026-12-16 17:55): the Apple Distribution certificate is KEPT and reused instead of being
+#   created and revoked on every upload (each revocation sent "Your Certificate Has Been Revoked").
+#   It is kept in <work>/sign/keep (dist.p12 encrypted with a password derived from the .p8 key, plus
+#   dist.json with its id); the workflow downloads/uploads that folder from a private release. A new
+#   one is made only when none is kept, Apple no longer has it, or it expires within 7 days.
+#   cleanup only deletes the profiles now, never the certificate.
 # 1.0.1: Ruby 2.6 compatible (macOS system Ruby on the self-hosted Mac): no endless method definitions.
 #
 # App Store signing through the App Store Connect API, for the App Store (Xcode)
@@ -11,8 +17,7 @@
 #           installs the profiles, writes <work>/sign/ExportOptions-manual.plist
 #           and <work>/sign/cleanup.json
 #   cleanup <work>
-#           deletes those profiles and revokes that certificate (apps already
-#           uploaded are not affected: Apple re-signs App Store builds)
+#           deletes those profiles (1.1.0: the certificate is kept for the next upload)
 # Needs ASC_KID, ASC_ISS and <work>/key/AuthKey_<ASC_KID>.p8. Writes notes to
 # <work>/out/log.txt ("error:" lines show in Last Upload).
 
@@ -22,6 +27,7 @@ require "base64"
 require "net/http"
 require "fileutils"
 require "securerandom"
+require "time"
 
 WORK = ARGV[1]
 LOG = File.join(WORK, "out", "log.txt")
@@ -51,27 +57,73 @@ end
 
 def errors(data); (data["errors"] || []).map { |x| [x["code"], x["detail"] || x["title"]].compact.join(": ") }.join(" | "); end
 
+# 1.1.0: the kept certificate. Its .p12 password is derived from the .p8 key (a secret that is
+# never stored with it), so the kept file alone is useless.
+KEEP = File.join(WORK, "sign", "keep")
+
+def keep_password
+  p8 = File.read(File.join(WORK, "key", "AuthKey_#{ENV["ASC_KID"]}.p8"))
+  OpenSSL::HMAC.hexdigest("SHA256", p8, "nyxian-appstore-distribution-keep")[0, 40]
+end
+
+def kept_certificate
+  p12_path = File.join(KEEP, "dist-keep.p12")
+  json_path = File.join(KEEP, "dist-keep.json")
+  return [nil, nil, nil] unless File.exist?(p12_path) && File.exist?(json_path)
+  info = JSON.parse(File.read(json_path))
+  p12 = OpenSSL::PKCS12.new(File.binread(p12_path), keep_password)
+  if p12.certificate.not_after < Time.now + 7 * 86400
+    log("API signing: the kept certificate expires soon; a new one will be made")
+    return [nil, nil, nil]
+  end
+  code, _ = api(:get, "/v1/certificates/#{info["id"]}")
+  unless code == 200
+    log("API signing: Apple no longer has the kept certificate (HTTP #{code}); a new one will be made")
+    return [nil, nil, nil]
+  end
+  [p12.key, p12.certificate, info["id"]]
+rescue StandardError => e
+  log("API signing: the kept certificate could not be read (#{e.class}); a new one will be made")
+  [nil, nil, nil]
+end
+
+def keep_certificate(rsa, x509, id)
+  FileUtils.mkdir_p(KEEP)
+  p12 = OpenSSL::PKCS12.create(keep_password, "Nyxian App Store", rsa, x509, nil, "PBE-SHA1-3DES", "PBE-SHA1-3DES", 2048, 2048)
+  File.binwrite(File.join(KEEP, "dist-keep.p12"), p12.to_der)
+  File.write(File.join(KEEP, "dist-keep.json"), {id: id, expires: x509.not_after.utc.iso8601}.to_json)
+  File.write(File.join(KEEP, "NEW"), "1")
+end
+
 def setup(team, bundles)
   dir = File.join(WORK, "sign")
   FileUtils.mkdir_p(dir)
-  cleanup = {"profiles" => [], "certificate" => nil}
+  cleanup = {"profiles" => [], "certificate_id" => nil}
   save = -> { File.write(File.join(dir, "cleanup.json"), cleanup.to_json) }
 
-  # 1. certificate: new private key + CSR -> Apple Distribution
-  rsa = OpenSSL::PKey::RSA.new(2048)
-  csr = OpenSSL::X509::Request.new
-  csr.subject = OpenSSL::X509::Name.parse("/CN=Nyxian upload #{Time.now.utc.strftime("%Y%m%d%H%M")}/C=US")
-  csr.public_key = rsa.public_key
-  csr.sign(rsa, OpenSSL::Digest::SHA256.new)
-  code, cert = api(:post, "/v1/certificates", {data: {type: "certificates",
-    attributes: {certificateType: "DISTRIBUTION", csrContent: csr.to_pem}}})
-  unless code == 201
-    log("error: Could not create an Apple Distribution certificate through the API (HTTP #{code}): #{errors(cert)}" +
-        (errors(cert) =~ /maximum|limit|already/i ? " Revoke an unused Distribution certificate in developer.apple.com > Certificates and try again." : ""))
-    exit 1
+  # 1. certificate: 1.1.0 reuse the kept one; create one only when needed (never revoked here)
+  rsa, x509, cert_id = kept_certificate
+  if cert_id
+    log("API signing: Apple Distribution certificate reused (expires #{x509.not_after.utc.strftime("%Y-%m-%d")})")
+  else
+    rsa = OpenSSL::PKey::RSA.new(2048)
+    csr = OpenSSL::X509::Request.new
+    csr.subject = OpenSSL::X509::Name.parse("/CN=Nyxian upload #{Time.now.utc.strftime("%Y%m%d%H%M")}/C=US")
+    csr.public_key = rsa.public_key
+    csr.sign(rsa, OpenSSL::Digest::SHA256.new)
+    code, cert = api(:post, "/v1/certificates", {data: {type: "certificates",
+      attributes: {certificateType: "DISTRIBUTION", csrContent: csr.to_pem}}})
+    unless code == 201
+      log("error: Could not create an Apple Distribution certificate through the API (HTTP #{code}): #{errors(cert)}" +
+          (errors(cert) =~ /maximum|limit|already/i ? " Revoke an unused Distribution certificate in developer.apple.com > Certificates and try again." : ""))
+      exit 1
+    end
+    cert_id = cert["data"]["id"]
+    x509 = OpenSSL::X509::Certificate.new(Base64.decode64(cert["data"]["attributes"]["certificateContent"]))
+    keep_certificate(rsa, x509, cert_id)
+    log("API signing: Apple Distribution certificate created and kept for the next uploads")
   end
-  cleanup["certificate"] = cert["data"]["id"]; save.()
-  x509 = OpenSSL::X509::Certificate.new(Base64.decode64(cert["data"]["attributes"]["certificateContent"]))
+  cleanup["certificate_id"] = cert_id; save.()
   pass = SecureRandom.hex(16)
   # 3DES / SHA1: the PKCS#12 format the macOS keychain imports everywhere
   p12 = OpenSSL::PKCS12.create(pass, "Nyxian upload", rsa, x509, nil, "PBE-SHA1-3DES", "PBE-SHA1-3DES", 2048, 2048)
@@ -79,7 +131,6 @@ def setup(team, bundles)
   File.write(File.join(dir, "dist.key"), rsa.to_pem)
   File.binwrite(File.join(dir, "dist.cer"), x509.to_der)
   File.write(File.join(dir, "dist.pass"), pass)
-  log("API signing: Apple Distribution certificate created for this upload")
 
   # 2. an App Store profile for each bundle ID
   dirs = [File.expand_path("~/Library/MobileDevice/Provisioning Profiles"),
@@ -97,7 +148,7 @@ def setup(team, bundles)
     code, prof = api(:post, "/v1/profiles", {data: {type: "profiles",
       attributes: {name: name, profileType: "IOS_APP_STORE"},
       relationships: {bundleId: {data: {type: "bundleIds", id: bid["id"]}},
-                      certificates: {data: [{type: "certificates", id: cleanup["certificate"]}]}}}})
+                      certificates: {data: [{type: "certificates", id: cert_id}]}}}})
     unless code == 201
       log("error: Could not create the App Store profile for #{bundle} (HTTP #{code}): #{errors(prof)}")
       exit 1
@@ -134,10 +185,8 @@ def cleanup_all
   return unless File.exist?(path)
   c = JSON.parse(File.read(path))
   (c["profiles"] || []).each { |id| api(:delete, "/v1/profiles/#{id}") rescue nil }
-  if c["certificate"]
-    code, _ = (api(:delete, "/v1/certificates/#{c["certificate"]}") rescue [0, {}])
-    log("API signing: temporary certificate and profiles removed (HTTP #{code})")
-  end
+  # 1.1.0: the certificate is not revoked (it is kept for the next uploads)
+  log("API signing: temporary profiles removed; certificate kept")
 end
 
 case ARGV[0]

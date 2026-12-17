@@ -1,4 +1,9 @@
-# fork doctoralvarez/Nyxian — version 1.0.0 (2026-12-15 23:30 America/Mazatlan)
+# fork doctoralvarez/Nyxian — version 1.1.0 (2026-12-16 17:55 America/Mazatlan)
+# Changelog:
+#  - 1.1.0 (2026-12-16 17:55): the Apple Distribution certificate is kept (encrypted) in the private
+#    release "appstore-signing" of the private repository and reused by every upload, instead of being
+#    created and revoked each time (each revocation sent Apple's "Your Certificate Has Been Revoked").
+#  - 1.0.0 (2026-12-15 23:30): first version.
 # The Xcode job of "App Store (Xcode)" (appstore-xcode.yml), as a reusable workflow so it can run on
 # one Mac and, if GitHub never assigns that Mac, again on another one. Its steps are the same as before;
 # see appstore-xcode.yml for what each one does. github.event.inputs (request, mode) are the caller's.
@@ -272,7 +277,20 @@ jobs:
             BUNDLES+=("$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$B/Info.plist")")
           done
           TEAM=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("teamID") or "")' "$WORK/request/manifest.json")
+          # 1.1.0: the kept certificate (private release, encrypted with a password derived from the .p8)
+          mkdir -p "$WORK/sign/keep"
+          gh release download appstore-signing -R "$SDK_REPO" -p 'dist-keep.*' -D "$WORK/sign/keep" >/dev/null 2>&1 || true
           ruby nyxian/tools/fork/appstore/api_signing.rb setup "$WORK" "$TEAM" "${BUNDLES[@]}"
+          if [ -f "$WORK/sign/keep/NEW" ]; then
+            gh release view appstore-signing -R "$SDK_REPO" >/dev/null 2>&1 || \
+              gh release create appstore-signing -R "$SDK_REPO" --prerelease --title "App Store signing" \
+                --notes "Apple Distribution certificate reused by the App Store (Xcode) workflow, encrypted. Private." >/dev/null
+            if gh release upload appstore-signing -R "$SDK_REPO" "$WORK/sign/keep/dist-keep.p12" "$WORK/sign/keep/dist-keep.json" --clobber >/dev/null; then
+              echo "API signing: certificate kept for the next uploads" >> "$WORK/out/log.txt"
+            else
+              echo "warning: the new certificate could not be kept; the next upload will make another one" >> "$WORK/out/log.txt"
+            fi
+          fi
           # a keychain of its own with that certificate
           KC="$WORK/sign/upload.keychain-db"; KCPASS=$(openssl rand -hex 16)
           security create-keychain -p "$KCPASS" "$KC"
@@ -376,7 +394,7 @@ jobs:
             gh release delete-asset "$RELEASE" "$REQUEST.zip" -R "$SDK_REPO" -y >/dev/null 2>&1 || true
             gh release delete-asset "$RELEASE" "$REQUEST-status.json" -R "$SDK_REPO" -y >/dev/null 2>&1 || true ;;
           esac
-          # the certificate and profiles made for this upload go away again
+          # the profiles made for this upload go away again (1.1.0: the certificate is kept)
           if [ -n "$WORK" ] && [ -f "$WORK/sign/cleanup.json" ] && [ -f nyxian/tools/fork/appstore/api_signing.rb ]; then
             ruby nyxian/tools/fork/appstore/api_signing.rb cleanup "$WORK" || true
           fi
