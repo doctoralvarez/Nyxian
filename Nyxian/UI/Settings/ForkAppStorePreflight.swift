@@ -21,8 +21,14 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.6.0
+ Fork doctoralvarez/Nyxian — version 1.7.0
  Changelog:
+  - 1.7.0 (2026-12-17 16:25 America/Mazatlan): Refresh State no longer goes back to "Waiting for a Mac"
+    for a moment while the Mac replaces <request>-status.json: the last progress
+    seen is kept (Pending.lastStatus). New ForkXcodeOnMac.cancel(): cancels the
+    App Store (Xcode) run of this upload on GitHub (found by its run-name, which
+    carries the request), stops following it and cleans its files on the private
+    release, so you can turn on your Mac and send it again.
   - 1.6.0 (2026-12-15 21:03 America/Mazatlan): an upload sent to Xcode is remembered
     (request, app, version, build, mode, when) until its answer is read, so
     closing Nyxian or installing another version of it does not lose it:
@@ -829,6 +835,8 @@ enum ForkXcodeOnMac {
         let mode: String
         let started: Date
         var notes: [String]
+        /* 1.7.0: the last progress read (kept while the Mac replaces the status file) */
+        var lastStatus: String? = nil
     }
     private static let pendingKey = "fork.xcode.pending"
 
@@ -926,12 +934,23 @@ enum ForkXcodeOnMac {
         /* the answer: <request>-result.json on the same private release */
         let deadline = job.started.addingTimeInterval(75 * 60)
         let started = job.started
-        progress("Waiting for a Mac… your Mac if it is on, GitHub's otherwise.")
+        var lastStatus: String? = job.lastStatus
+        progress(lastStatus ?? "Waiting for a Mac… your Mac if it is on, GitHub's otherwise.")
+        cancelled.remove(request)
         var first = true
         while Date() < deadline {
-            /* 1.6.0: at once the first time (Refresh State), then every 15 s */
-            if !first { try await Task.sleep(nanoseconds: 15_000_000_000) }
+            /* 1.6.0: at once the first time (Refresh State), then every 15 s (1.7.0: stops at once if cancelled) */
+            if !first {
+                for _ in 0..<15 {
+                    if cancelled.contains(request) { break }
+                    try await Task.sleep(nanoseconds: 1_000_000_000)
+                }
+            }
             first = false
+            if cancelled.contains(request) {
+                cancelled.remove(request)
+                throw ForkASCError.message("Upload cancelled. Turn on your Mac (or wait) and send it again.")
+            }
             let minutes = Int(Date().timeIntervalSince(started) / 60)
             let (ad, ast) = try await github("https://api.github.com/repos/\(privateRepository)/releases/\(releaseID)/assets?per_page=100")
             guard ast == 200, let assets = json(ad) as? [[String: Any]] else { continue }
@@ -940,8 +959,16 @@ enum ForkXcodeOnMac {
                let statusID = statusAsset["id"] as? Int {
                 let (sd, sst) = try await github("https://api.github.com/repos/\(privateRepository)/releases/assets/\(statusID)", accept: "application/octet-stream")
                 if sst == 200, let status = json(sd) as? [String: Any] {
-                    progress(describe(status, minutes: minutes))
+                    let text = describe(status, minutes: minutes)
+                    progress(text)
+                    lastStatus = text
+                    if var p = pending, p.request == request { p.lastStatus = text; pending = p }
+                } else if let lastStatus {
+                    progress(lastStatus)
                 }
+            } else if let lastStatus {
+                /* 1.7.0: the Mac is replacing the status file: keep what was shown */
+                progress(lastStatus)
             } else {
                 progress("Waiting for a Mac (\(minutes) min)… your Mac if it is on, GitHub's otherwise.")
             }
@@ -979,6 +1006,46 @@ enum ForkXcodeOnMac {
         }
         pending = nil
         throw ForkASCError.message("No answer from the Mac in 75 minutes: see the App Store (Xcode) workflow on GitHub.")
+    }
+
+    /// 1.7.0: uploads whose following must stop (Cancel this upload)
+    nonisolated(unsafe) static var cancelled: Set<String> = []
+
+    /// 1.7.0: cancels this upload's App Store (Xcode) run on GitHub and cleans its files; returns what happened
+    static func cancel(_ job: Pending) async -> String {
+        var said: [String] = []
+        do {
+            let (d, st) = try await github("https://api.github.com/repos/\(workflowRepository)/actions/workflows/\(workflow)/runs?per_page=30")
+            let runs = (json(d) as? [String: Any])?["workflow_runs"] as? [[String: Any]] ?? []
+            if st == 200, let run = runs.first(where: { ($0["display_title"] as? String ?? "").contains(job.request) || ($0["name"] as? String ?? "").contains(job.request) }),
+               let id = run["id"] as? Int {
+                let state = run["status"] as? String ?? ""
+                if state == "completed" {
+                    said.append("The run had already finished.")
+                } else {
+                    let (_, cst) = try await github("https://api.github.com/repos/\(workflowRepository)/actions/runs/\(id)/cancel", method: "POST", body: Data("{}".utf8))
+                    said.append(cst == 202 ? "Cancelled on GitHub." : "GitHub did not cancel it (\(cst)); cancel it in Actions › App Store (Xcode).")
+                }
+            } else if st == 200 {
+                said.append("Its run was not found on GitHub (it may be an older upload); stopped following it.")
+            } else {
+                said.append("GitHub could not be asked (\(st)); stopped following it.")
+            }
+        } catch {
+            said.append("GitHub could not be reached; stopped following it.")
+        }
+        /* its files on the private release */
+        if let r = try? await github("https://api.github.com/repos/\(privateRepository)/releases/\(job.releaseID)/assets?per_page=100"),
+           r.1 == 200, let assets = json(r.0) as? [[String: Any]] {
+            for a in assets where (a["name"] as? String ?? "").hasPrefix(job.request) {
+                if let id = a["id"] as? Int {
+                    _ = try? await github("https://api.github.com/repos/\(privateRepository)/releases/assets/\(id)", method: "DELETE")
+                }
+            }
+        }
+        cancelled.insert(job.request)
+        if pending?.request == job.request { pending = nil }
+        return said.joined(separator: " ")
     }
 
     /// 1.5.0: "Your Mac “Name” (self-hosted)" / "GitHub's Mac", the step and a bar with the percentage

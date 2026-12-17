@@ -21,8 +21,13 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.6.0
+ Fork doctoralvarez/Nyxian — version 1.7.0
  Changelog:
+  - 1.7.0 (2026-12-17 16:25 America/Mazatlan): Last Upload has "Cancel This Upload" while an upload is on
+    its way (waiting for a Mac, or GitHub's Mac too slow): it cancels the run on
+    GitHub, cleans its files and stops following it, so you can turn on your Mac
+    and send it again. Refresh State keeps the last progress instead of going
+    back to "Waiting for a Mac" (ForkAppStorePreflight 1.7.0).
   - 1.6.0 (2026-12-15 21:04 America/Mazatlan): Last upload no longer says "No upload
     yet" after closing or updating Nyxian while an app is in Xcode or on
     its way to App Store Connect: the upload is remembered, the screen
@@ -1031,9 +1036,12 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
         case sIcon: return max(icons.count, 1)
         case sXcode: return 1 + max(xcodeApps.count, 1)
         case sUpload: return 2
-        default: return 2 + statusMessages.count
+        default: return 2 + cancelRows + statusMessages.count
         }
     }
+
+    /// 1.7.0: one row (Cancel This Upload) while an upload sent to Xcode is on its way
+    private var cancelRows: Int { ForkXcodeOnMac.pending != nil ? 1 : 0 }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         ["API Key", "Distribution Signing", "App Icon (Assets.car)", "Xcode on Mac (recommended)", "Upload .ipa Directly", "Last Upload"][section]
@@ -1167,9 +1175,13 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
                 /* 1.6.0: also an upload sent to Xcode (still on its way, or waiting for Apple) */
                 return actionCell("Refresh State", symbol: "arrow.clockwise",
                                   enabled: lastUploadID != nil || ForkXcodeOnMac.pending != nil || savedXcodeStatus != nil)
+            case 2 where cancelRows == 1:
+                let cell = actionCell("Cancel This Upload", symbol: "xmark.octagon", enabled: true)
+                cell.textLabel?.textColor = .systemRed
+                return cell
             default:
                 let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                cell.textLabel?.text = statusMessages[row - 2]
+                cell.textLabel?.text = statusMessages[row - 2 - cancelRows]
                 cell.textLabel?.numberOfLines = 0
                 cell.textLabel?.font = .preferredFont(forTextStyle: .footnote)
                 cell.selectionStyle = .none
@@ -1207,6 +1219,10 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
             preflightOnly = row == 1
             if !busy { pick(.ipa) }
         default:
+            if row == 2, cancelRows == 1, let job = ForkXcodeOnMac.pending {
+                confirmCancel(job)
+                return
+            }
             if row == 1 {
                 /* 1.6.0: Xcode first: an upload still on its way, or Apple still processing it */
                 if let job = ForkXcodeOnMac.pending {
@@ -1565,6 +1581,26 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
                 self.saveXcodeStatus(bundleID: job.bundleID, version: job.version, build: job.build, mode: mode, waitingForApple: false)
             }
         }
+    }
+
+    /// 1.7.0: cancel an upload still waiting for a Mac (or too slow on GitHub's)
+    private func confirmCancel(_ job: ForkXcodeOnMac.Pending) {
+        let a = UIAlertController(title: "Cancel this upload?",
+                                  message: "\(job.name) \(job.version) (\(job.build)) stops on GitHub. Turn on your Mac (or wait) and send it again.",
+                                  preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "Keep Waiting", style: .cancel))
+        a.addAction(UIAlertAction(title: "Cancel Upload", style: .destructive) { _ in
+            self.pollTask?.cancel()
+            self.setStatus("\(job.name): cancelling…", messages: [], follow: true)
+            Task { @MainActor in
+                let said = await ForkXcodeOnMac.cancel(job)
+                self.busy = false
+                self.setStatus("\(job.name) \(job.version) (\(job.build)): cancelled. \(said)", messages: [], follow: true)
+                self.saveXcodeStatus(bundleID: job.bundleID, version: job.version, build: job.build,
+                                     mode: ForkXcodeOnMac.Mode(rawValue: job.mode) ?? .upload, waitingForApple: false)
+            }
+        })
+        present(a, animated: true)
     }
 
     /// 1.6.0: what Last upload showed, kept for the next time the screen opens

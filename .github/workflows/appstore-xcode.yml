@@ -1,5 +1,7 @@
-# fork doctoralvarez/Nyxian — version 1.10.0
+# fork doctoralvarez/Nyxian — version 1.11.0
 # Changelog:
+#  - 1.11.0 (2026-12-17 16:25 America/Mazatlan): run-name carries the request ID, so Nyxian finds this run and can
+#    cancel it (Cancel this upload); a cancelled run does not send "the Mac was lost" to Nyxian.
 #  - 1.10.0 (2026-12-16 00:20 America/Mazatlan): new job "Tell Nyxian if the Mac was lost" (GitHub's Linux
 #    server): when the Mac stops in the middle (turned off, asleep, lost network: "The self-hosted runner lost
 #    communication with the server") nothing reached Nyxian, which kept showing the last progress for 75 min.
@@ -83,6 +85,7 @@
 #      APPLE_TEAM_ID       your Team ID (10 characters), if Nyxian does not send it
 
 name: App Store (Xcode)
+run-name: App Store (Xcode) ${{ github.event.inputs.request }}
 
 on:
   workflow_dispatch:
@@ -197,7 +200,7 @@ jobs:
   lost:
     name: Tell Nyxian if the Mac was lost
     needs: [pick-runner, xcode, xcode-backup]
-    if: ${{ always() && !startsWith(github.event.inputs.request, 'selftest-') }}
+    if: ${{ always() && !cancelled() && !startsWith(github.event.inputs.request, 'selftest-') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
