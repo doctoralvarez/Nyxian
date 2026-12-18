@@ -5,6 +5,16 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.18.0 — 2026-12-17 21:10 (America/Mazatlan)
+
+- Settings › App Store Connect › **TestFlight** (top right): your apps › their
+  TestFlight groups › the testers of each. **+** adds a person (internal
+  groups list your team's users; external ones take any e-mail), swipe takes
+  them out, a group's public link copies with a tap.
+- **Testers of all my apps**: a person added there goes into the internal
+  group "Yo" (automatic distribution) of every app now, and of every app that
+  Xcode on Mac uploads later.
+
 ## 2.17.1 — 2026-12-17 19:40 (America/Mazatlan)
 
 - Last upload › Refresh State on an upload sent more than 75 minutes earlier

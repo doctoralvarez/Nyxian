@@ -21,8 +21,15 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.8.0
+ Fork doctoralvarez/Nyxian — version 1.9.0
  Changelog:
+  - 1.9.0 (2026-12-17 21:10 America/Mazatlan): TestFlight Testers (button "TestFlight", top right):
+    your apps › their TestFlight groups › who is in each. + adds a person (an
+    internal group offers your team's users; an external one takes any
+    e-mail and name), swipe takes them out, a group's public link is copied
+    with a tap. "Testers of all my apps": a person put there goes into the
+    internal group "Yo" of every app now and of each app Xcode on Mac uploads
+    later (ForkAppStorePreflight 1.9.0).
   - 1.8.0 (2026-12-17 18:55 America/Mazatlan): Set App Icon… compiles the icon into Assets.car by itself
     (ForkASCIconCompiler.autoCompile: actool on a Mac, in the background), so the
     next .ipa already carries it; a newer icon replaces a compile still running.
@@ -1038,6 +1045,10 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
         super.viewDidLoad()
         title = "App Store Connect"
         tableView.keyboardDismissMode = .onDrag
+        /* 1.9.0: TestFlight Testers: who is in each TestFlight group, without App Store Connect's web */
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "TestFlight", image: UIImage(systemName: "person.2.badge.plus"), primaryAction: UIAction { [weak self] _ in
+            self?.navigationController?.pushViewController(ForkTestFlightAppsViewController(style: .insetGrouped), animated: true)
+        })
         /* 1.6.0: an upload sent to Xcode before Nyxian was closed or updated */
         restoreXcodeStatus()
         icons = ForkASCIconCompiler.projects()
@@ -1784,5 +1795,376 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
                 try? await Task.sleep(nanoseconds: 20_000_000_000)
             } while !Task.isCancelled && Date() < deadline
         }
+    }
+}
+
+// MARK: - 1.9.0: TestFlight Testers (your apps, their groups, who is in each)
+
+/// Settings › App Store Connect › TestFlight (top right): add and remove testers
+/// from your TestFlight groups with the API key, without App Store Connect's web.
+final class ForkTestFlightAppsViewController: UITableViewController {
+    private var apps: [ForkASCAPI.App] = []
+    private var status = "Loading your apps…"
+    private var working = false
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "TestFlight Testers"
+        navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .refresh, target: self, action: #selector(load))
+        load()
+    }
+
+    @objc private func load() {
+        guard ForkASCAccount.isConfigured else {
+            status = "Add the App Store Connect API key first (API Key section)."
+            tableView.reloadData()
+            return
+        }
+        Task { @MainActor in
+            do {
+                self.apps = try await ForkASCAPI.apps().sorted { $0.name.lowercased() < $1.name.lowercased() }
+                self.status = "\(self.apps.count) app(s) in App Store Connect."
+            } catch {
+                self.status = error.localizedDescription
+            }
+            self.tableView.reloadData()
+        }
+    }
+
+    override func numberOfSections(in tableView: UITableView) -> Int { 2 }
+
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        section == 0 ? "Testers of all my apps" : "My apps"
+    }
+
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        if section == 0 {
+            return "Each person here is put in the internal group \"\(ForkTestFlight.groupName)\" (automatic distribution) of every app now, and of each app Xcode on Mac uploads later, so new apps and builds reach them by themselves. An internal group only takes users of your App Store Connect team who accepted their invitation (Users and Access, with access to all apps). Swipe to take someone out."
+        }
+        return status
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        section == 0 ? ForkTestFlight.everyone.count + 1 : apps.count
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let c = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
+        if indexPath.section == 0 {
+            let everyone = ForkTestFlight.everyone
+            if indexPath.row < everyone.count {
+                c.textLabel?.text = everyone[indexPath.row]
+                c.imageView?.image = UIImage(systemName: "person.fill")
+                c.selectionStyle = .none
+            } else {
+                c.textLabel?.text = working ? "Working…" : "Add a Person to All My Apps…"
+                c.textLabel?.textColor = working ? .secondaryLabel : .systemBlue
+                c.imageView?.image = UIImage(systemName: "person.badge.plus")
+            }
+            return c
+        }
+        let app = apps[indexPath.row]
+        c.textLabel?.text = app.name
+        c.detailTextLabel?.text = app.bundleID
+        c.detailTextLabel?.textColor = .secondaryLabel
+        c.accessoryType = .disclosureIndicator
+        return c
+    }
+
+    override func tableView(_ tableView: UITableView, canEditRowAt indexPath: IndexPath) -> Bool {
+        indexPath.section == 0 && indexPath.row < ForkTestFlight.everyone.count && !working
+    }
+
+    override func tableView(_ tableView: UITableView, commit editingStyle: UITableViewCell.EditingStyle, forRowAt indexPath: IndexPath) {
+        guard editingStyle == .delete, indexPath.section == 0 else { return }
+        let email = ForkTestFlight.everyone[indexPath.row]
+        ForkTestFlight.everyone.removeAll { $0 == email }
+        tableView.reloadData()
+        let ask = UIAlertController(title: email, message: "No longer added to new apps. Take them out of the group \"\(ForkTestFlight.groupName)\" of all your apps too?", preferredStyle: .alert)
+        ask.addAction(UIAlertAction(title: "Keep Them in the Groups", style: .cancel))
+        ask.addAction(UIAlertAction(title: "Take Them Out", style: .destructive) { _ in self.everywhere(email, add: false) })
+        present(ask, animated: true)
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        if indexPath.section == 1 {
+            navigationController?.pushViewController(ForkTestFlightGroupsViewController(app: apps[indexPath.row]), animated: true)
+            return
+        }
+        guard indexPath.row == ForkTestFlight.everyone.count, !working else { return }
+        Task { @MainActor in
+            let users = (try? await ForkTestFlight.teamUsers()) ?? []
+            let sheet = UIAlertController(title: "Add to All My Apps", message: "Users of your App Store Connect team:", preferredStyle: .actionSheet)
+            for u in users where !ForkTestFlight.everyone.contains(where: { $0.caseInsensitiveCompare(u.email) == .orderedSame }) {
+                sheet.addAction(UIAlertAction(title: u.name.isEmpty ? u.email : "\(u.name) · \(u.email)", style: .default) { _ in self.everywhere(u.email, add: true) })
+            }
+            sheet.addAction(UIAlertAction(title: "Other E-mail…", style: .default) { _ in
+                ForkTestFlightUI.askEmail(from: self, title: "Add to All My Apps", names: false) { email, _, _ in self.everywhere(email, add: true) }
+            })
+            sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+            if let pop = sheet.popoverPresentationController {
+                pop.sourceView = self.tableView
+                pop.sourceRect = self.tableView.rectForRow(at: indexPath)
+            }
+            self.present(sheet, animated: true)
+        }
+    }
+
+    /// Adds (or takes out) one person in the group "Yo" of every app
+    private func everywhere(_ email: String, add: Bool) {
+        if add && !ForkTestFlight.everyone.contains(where: { $0.caseInsensitiveCompare(email) == .orderedSame }) {
+            ForkTestFlight.everyone.append(email)
+        }
+        working = true
+        tableView.reloadData()
+        Task { @MainActor in
+            var done = 0
+            var problems: [String] = []
+            for (i, app) in self.apps.enumerated() {
+                self.status = "\(add ? "Adding" : "Taking out") \(email): \(app.name) (\(i + 1)/\(self.apps.count))…"
+                self.tableView.reloadData()
+                do {
+                    if add {
+                        let group = try await ForkTestFlight.internalGroup(app: app.id)
+                        let inside = try await ForkTestFlight.testers(group: group)
+                        if !inside.contains(where: { $0.email.caseInsensitiveCompare(email) == .orderedSame }) {
+                            try await ForkTestFlight.add(email: email, toGroup: group)
+                        }
+                    } else if let group = try await ForkTestFlight.groups(app: app.id).first(where: { $0.isInternal && $0.name == ForkTestFlight.groupName }),
+                              let tester = try await ForkTestFlight.testers(group: group.id).first(where: { $0.email.caseInsensitiveCompare(email) == .orderedSame }) {
+                        try await ForkTestFlight.remove(tester: tester.id, fromGroup: group.id)
+                    }
+                    done += 1
+                } catch {
+                    problems.append("\(app.name): \(error.localizedDescription)")
+                }
+            }
+            self.working = false
+            self.status = "\(self.apps.count) app(s) in App Store Connect."
+            self.tableView.reloadData()
+            let text = "\(add ? "Added to" : "Taken out of") \"\(ForkTestFlight.groupName)\" in \(done) of \(self.apps.count) app(s)."
+                + (problems.isEmpty ? (add ? " Each app sends its invitation e-mail once." : "") : "\n\n" + problems.prefix(6).joined(separator: "\n"))
+            ForkTestFlightUI.alert(from: self, email, text)
+        }
+    }
+}
+
+/// The TestFlight groups of one app
+final class ForkTestFlightGroupsViewController: UITableViewController {
+    private let app: ForkASCAPI.App
+    private var groups: [ForkTestFlight.Group] = []
+    private var status = "Loading…"
+
+    init(app: ForkASCAPI.App) {
+        self.app = app
+        super.init(style: .insetGrouped)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = app.name
+        load()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        if !groups.isEmpty { load() }
+    }
+
+    private func load() {
+        Task { @MainActor in
+            do {
+                self.groups = try await ForkTestFlight.groups(app: self.app.id)
+                self.status = self.groups.isEmpty ? "No TestFlight groups yet: Xcode on Mac makes \"\(ForkTestFlight.groupName)\" after the first upload." : ""
+            } catch {
+                self.status = error.localizedDescription
+            }
+            self.tableView.reloadData()
+        }
+    }
+
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        status.isEmpty ? "Internal: users of your team (up to 100). External: anyone with an e-mail (Apple reviews the first build of each version)." : status
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { groups.count }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let g = groups[indexPath.row]
+        let c = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
+        c.textLabel?.text = g.name
+        c.detailTextLabel?.text = (g.isInternal ? "Internal" : "External") + (g.publicLink != nil ? " · public link" : "")
+        c.detailTextLabel?.textColor = .secondaryLabel
+        c.imageView?.image = UIImage(systemName: g.isInternal ? "person.2.fill" : "globe")
+        c.accessoryType = .disclosureIndicator
+        return c
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        navigationController?.pushViewController(ForkTestFlightTestersViewController(app: app, group: groups[indexPath.row]), animated: true)
+    }
+}
+
+/// Who is in one TestFlight group: + adds, swipe takes out
+final class ForkTestFlightTestersViewController: UITableViewController {
+    private let app: ForkASCAPI.App
+    private let group: ForkTestFlight.Group
+    private var testers: [ForkTestFlight.Tester] = []
+    private var status = "Loading…"
+
+    init(app: ForkASCAPI.App, group: ForkTestFlight.Group) {
+        self.app = app
+        self.group = group
+        super.init(style: .insetGrouped)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = group.name
+        navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .add, target: self, action: #selector(addTapped(_:)))
+        load()
+    }
+
+    private func load() {
+        Task { @MainActor in
+            do {
+                self.testers = try await ForkTestFlight.testers(group: self.group.id)
+                self.status = "\(self.testers.count) tester(s) in \(self.group.name) (\(self.group.isInternal ? "internal" : "external")) of \(self.app.name). Swipe a person to take them out."
+            } catch {
+                self.status = error.localizedDescription
+            }
+            self.tableView.reloadData()
+        }
+    }
+
+    override func numberOfSections(in tableView: UITableView) -> Int { group.publicLink == nil ? 1 : 2 }
+
+    private func isLink(_ section: Int) -> Bool { group.publicLink != nil && section == 0 }
+
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        isLink(section) ? "Public link (tap to copy)" : "Testers"
+    }
+
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        isLink(section) ? nil : status
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        isLink(section) ? 1 : testers.count
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let c = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
+        if isLink(indexPath.section) {
+            c.textLabel?.text = group.publicLink
+            c.textLabel?.textColor = .systemBlue
+            c.imageView?.image = UIImage(systemName: "link")
+            return c
+        }
+        let t = testers[indexPath.row]
+        c.textLabel?.text = t.email
+        c.detailTextLabel?.text = t.name.isEmpty ? nil : t.name
+        c.detailTextLabel?.textColor = .secondaryLabel
+        c.imageView?.image = UIImage(systemName: "person.fill")
+        c.selectionStyle = .none
+        return c
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        if isLink(indexPath.section), let link = group.publicLink {
+            UIPasteboard.general.string = link
+            ForkTestFlightUI.alert(from: self, "Public link copied", link)
+        }
+    }
+
+    override func tableView(_ tableView: UITableView, canEditRowAt indexPath: IndexPath) -> Bool { !isLink(indexPath.section) }
+
+    override func tableView(_ tableView: UITableView, commit editingStyle: UITableViewCell.EditingStyle, forRowAt indexPath: IndexPath) {
+        guard editingStyle == .delete, !isLink(indexPath.section) else { return }
+        let t = testers[indexPath.row]
+        Task { @MainActor in
+            do {
+                try await ForkTestFlight.remove(tester: t.id, fromGroup: self.group.id)
+                self.testers.removeAll { $0.id == t.id }
+                self.status = "\(t.email) taken out of \(self.group.name)."
+            } catch {
+                ForkTestFlightUI.alert(from: self, "Could not take out \(t.email)", error.localizedDescription)
+            }
+            self.tableView.reloadData()
+        }
+    }
+
+    @objc private func addTapped(_ sender: UIBarButtonItem) {
+        guard group.isInternal else {
+            ForkTestFlightUI.askEmail(from: self, title: "Add to \(group.name)", names: true) { email, first, last in self.add(email, first, last) }
+            return
+        }
+        Task { @MainActor in
+            let users: [ForkTestFlight.TeamUser]
+            do { users = try await ForkTestFlight.teamUsers() } catch {
+                ForkTestFlightUI.alert(from: self, "Could not read your team", error.localizedDescription)
+                return
+            }
+            let free = users.filter { u in !self.testers.contains(where: { $0.email.caseInsensitiveCompare(u.email) == .orderedSame }) }
+            let sheet = UIAlertController(title: "Add to \(self.group.name)",
+                                          message: free.isEmpty ? "Everyone in your App Store Connect team is already here. An internal group only takes team users: invite more in App Store Connect › Users and Access." : "An internal group takes users of your App Store Connect team:",
+                                          preferredStyle: .actionSheet)
+            for u in free {
+                sheet.addAction(UIAlertAction(title: u.name.isEmpty ? u.email : "\(u.name) · \(u.email)", style: .default) { _ in self.add(u.email, "", "") })
+            }
+            sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+            sheet.popoverPresentationController?.barButtonItem = sender
+            self.present(sheet, animated: true)
+        }
+    }
+
+    private func add(_ email: String, _ first: String, _ last: String) {
+        status = "Adding \(email)…"
+        tableView.reloadData()
+        Task { @MainActor in
+            do {
+                try await ForkTestFlight.add(email: email, first: first, last: last, toGroup: self.group.id)
+                self.load()
+                ForkTestFlightUI.alert(from: self, "Added", "\(email) is in \(self.group.name). Apple sends the invitation e-mail; once accepted, the builds of this group appear in their TestFlight app.")
+            } catch {
+                self.status = error.localizedDescription
+                self.tableView.reloadData()
+                ForkTestFlightUI.alert(from: self, "Could not add \(email)", error.localizedDescription)
+            }
+        }
+    }
+}
+
+enum ForkTestFlightUI {
+    static func alert(from vc: UIViewController, _ title: String, _ message: String) {
+        let a = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "OK", style: .default))
+        vc.present(a, animated: true)
+    }
+
+    static func askEmail(from vc: UIViewController, title: String, names: Bool, then: @escaping (String, String, String) -> Void) {
+        let a = UIAlertController(title: title, message: names ? "Their e-mail (Apple sends the invitation there) and, if you like, their name." : "Their e-mail: the one of their App Store Connect user.", preferredStyle: .alert)
+        a.addTextField { f in f.placeholder = "e-mail"; f.keyboardType = .emailAddress; f.autocapitalizationType = .none; f.autocorrectionType = .no }
+        if names {
+            a.addTextField { f in f.placeholder = "First name (optional)"; f.autocapitalizationType = .words }
+            a.addTextField { f in f.placeholder = "Last name (optional)"; f.autocapitalizationType = .words }
+        }
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Add", style: .default) { _ in
+            let email = (a.textFields?[0].text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard email.contains("@"), email.contains(".") else {
+                ForkTestFlightUI.alert(from: vc, "E-mail", "\"\(email)\" is not an e-mail address.")
+                return
+            }
+            let first = names ? (a.textFields?[1].text ?? "").trimmingCharacters(in: .whitespaces) : ""
+            let last = names ? (a.textFields?[2].text ?? "").trimmingCharacters(in: .whitespaces) : ""
+            then(email, first, last)
+        })
+        vc.present(a, animated: true)
     }
 }

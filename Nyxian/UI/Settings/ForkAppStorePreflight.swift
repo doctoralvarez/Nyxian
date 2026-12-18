@@ -21,8 +21,14 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.8.1
+ Fork doctoralvarez/Nyxian — version 1.9.0
  Changelog:
+  - 1.9.0 (2026-12-17 21:10 America/Mazatlan): ForkTestFlight has what the new TestFlight Testers screen
+    needs: an app's groups, a group's testers, your team's users, add and remove
+    a tester, the internal group "Yo" of any app. "Testers of all my apps"
+    (ForkTestFlight.everyone): after each Xcode on Mac upload those people are
+    put in the app's group "Yo" too, next to you, so new apps reach them by
+    themselves.
   - 1.8.1 (2026-12-17 19:40 America/Mazatlan): Refresh State on an upload sent more than 75 min ago said
     "No answer from the Mac in 75 minutes" without looking, even when the Mac had
     answered (Mi Examen 1.1 (3) had been uploaded fine). Now it always reads the
@@ -1115,6 +1121,86 @@ enum ForkXcodeOnMac {
 enum ForkTestFlight {
     static let groupName = "Yo"
 
+    /* 1.9.0: people who get every app (Settings › App Store Connect › TestFlight Testers) */
+    private static let everyoneKey = "fork.testflight.everyone"
+    static var everyone: [String] {
+        get { UserDefaults.standard.stringArray(forKey: everyoneKey) ?? [] }
+        set { UserDefaults.standard.set(newValue, forKey: everyoneKey) }
+    }
+
+    struct Group { let id: String; let name: String; let isInternal: Bool; let publicLink: String? }
+    struct Tester { let id: String; let email: String; let name: String }
+    struct TeamUser { let email: String; let name: String }
+
+    static func groups(app: String) async throws -> [Group] {
+        let json = try await ForkASCAPI.request("GET", "/v1/apps/\(app)/betaGroups?fields[betaGroups]=name,isInternalGroup,publicLinkEnabled,publicLink&limit=200")
+        return (json["data"] as? [[String: Any]] ?? []).compactMap { g in
+            guard let id = g["id"] as? String else { return nil }
+            let a = g["attributes"] as? [String: Any] ?? [:]
+            let link = (a["publicLinkEnabled"] as? Bool == true) ? a["publicLink"] as? String : nil
+            return Group(id: id, name: a["name"] as? String ?? "?", isInternal: a["isInternalGroup"] as? Bool ?? false, publicLink: link)
+        }.sorted { ($0.isInternal ? 0 : 1, $0.name) < ($1.isInternal ? 0 : 1, $1.name) }
+    }
+
+    static func testers(group: String) async throws -> [Tester] {
+        let json = try await ForkASCAPI.request("GET", "/v1/betaGroups/\(group)/betaTesters?fields[betaTesters]=email,firstName,lastName&limit=200")
+        return (json["data"] as? [[String: Any]] ?? []).compactMap { t in
+            guard let id = t["id"] as? String else { return nil }
+            let a = t["attributes"] as? [String: Any] ?? [:]
+            let name = [a["firstName"] as? String, a["lastName"] as? String].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+            return Tester(id: id, email: a["email"] as? String ?? "", name: name)
+        }.sorted { $0.email.lowercased() < $1.email.lowercased() }
+    }
+
+    /// The users of your App Store Connect team (the only people an internal group takes)
+    static func teamUsers() async throws -> [TeamUser] {
+        let json = try await ForkASCAPI.request("GET", "/v1/users?fields[users]=username,firstName,lastName&limit=200")
+        return (json["data"] as? [[String: Any]] ?? []).compactMap { u in
+            let a = u["attributes"] as? [String: Any] ?? [:]
+            guard let email = a["username"] as? String else { return nil }
+            let name = [a["firstName"] as? String, a["lastName"] as? String].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+            return TeamUser(email: email, name: name)
+        }.sorted { $0.email.lowercased() < $1.email.lowercased() }
+    }
+
+    /// Puts a person in a group: the tester Apple already has for that e-mail, or a new one
+    static func add(email: String, first: String = "", last: String = "", toGroup group: String) async throws {
+        let q = email.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? email
+        let existing = try await ForkASCAPI.request("GET", "/v1/betaTesters?filter[email]=\(q)&fields[betaTesters]=email&limit=5")
+        if let testerID = (existing["data"] as? [[String: Any]])?.first?["id"] as? String {
+            _ = try await ForkASCAPI.request("POST", "/v1/betaGroups/\(group)/relationships/betaTesters", body: ["data": [["type": "betaTesters", "id": testerID]]])
+        } else {
+            var attributes: [String: Any] = ["email": email]
+            if !first.isEmpty { attributes["firstName"] = first }
+            if !last.isEmpty { attributes["lastName"] = last }
+            _ = try await ForkASCAPI.request("POST", "/v1/betaTesters", body: [
+                "data": [
+                    "type": "betaTesters",
+                    "attributes": attributes,
+                    "relationships": ["betaGroups": ["data": [["type": "betaGroups", "id": group]]]]
+                ]
+            ])
+        }
+    }
+
+    static func remove(tester: String, fromGroup group: String) async throws {
+        _ = try await ForkASCAPI.request("DELETE", "/v1/betaGroups/\(group)/relationships/betaTesters", body: ["data": [["type": "betaTesters", "id": tester]]])
+    }
+
+    /// The internal group "Yo" of an app (made with automatic distribution when missing)
+    static func internalGroup(app: String) async throws -> String {
+        if let g = try await groups(app: app).first(where: { $0.isInternal && $0.name == groupName }) { return g.id }
+        let created = try await ForkASCAPI.request("POST", "/v1/betaGroups", body: [
+            "data": [
+                "type": "betaGroups",
+                "attributes": ["name": groupName, "isInternalGroup": true, "hasAccessToAllBuilds": true],
+                "relationships": ["app": ["data": ["type": "apps", "id": app]]]
+            ]
+        ])
+        guard let id = (created["data"] as? [String: Any])?["id"] as? String else { throw ForkASCError.message("Could not make the group \"\(groupName)\".") }
+        return id
+    }
+
     static func ensureInternalGroup(bundleID: String) async -> [String] {
         var notes: [String] = []
         do {
@@ -1146,24 +1232,23 @@ enum ForkTestFlight {
                   let email = me["username"] as? String else {
                 return notes + ["TestFlight: add yourself to \"\(groupName)\" once in App Store Connect › TestFlight (several users, none is the Account Holder)."]
             }
-            let q = email.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? email
-            let inGroup = try await ForkASCAPI.request("GET", "/v1/betaGroups/\(groupID)/betaTesters?fields[betaTesters]=email&limit=200")
-            if (inGroup["data"] as? [[String: Any]] ?? []).contains(where: { (($0["attributes"] as? [String: Any])?["email"] as? String)?.caseInsensitiveCompare(email) == .orderedSame }) {
-                return notes.isEmpty ? ["TestFlight: \(email) is in \"\(groupName)\": new builds reach your TestFlight app by themselves."] : notes
+            /* 1.9.0: you, then everyone in "Testers of all my apps" */
+            var people: [(email: String, first: String, last: String)] = [(email, me["firstName"] as? String ?? "", me["lastName"] as? String ?? "")]
+            for other in everyone where other.caseInsensitiveCompare(email) != .orderedSame {
+                people.append((other, "", ""))
             }
-            let existing = try await ForkASCAPI.request("GET", "/v1/betaTesters?filter[email]=\(q)&fields[betaTesters]=email&limit=5")
-            if let testerID = (existing["data"] as? [[String: Any]])?.first?["id"] as? String {
-                _ = try await ForkASCAPI.request("POST", "/v1/betaGroups/\(groupID)/relationships/betaTesters", body: ["data": [["type": "betaTesters", "id": testerID]]])
-            } else {
-                _ = try await ForkASCAPI.request("POST", "/v1/betaTesters", body: [
-                    "data": [
-                        "type": "betaTesters",
-                        "attributes": ["email": email, "firstName": me["firstName"] as? String ?? "", "lastName": me["lastName"] as? String ?? ""],
-                        "relationships": ["betaGroups": ["data": [["type": "betaGroups", "id": groupID]]]]
-                    ]
-                ])
+            let inGroup = try await testers(group: groupID)
+            for person in people {
+                if inGroup.contains(where: { $0.email.caseInsensitiveCompare(person.email) == .orderedSame }) { continue }
+                do {
+                    try await add(email: person.email, first: person.first, last: person.last, toGroup: groupID)
+                    notes.append("TestFlight: \(person.email) added to \"\(groupName)\". For a new app, the invitation e-mail is accepted once; after that each build appears in TestFlight by itself.")
+                } catch {
+                    if person.email == email { throw error }
+                    notes.append("TestFlight: \(person.email) not added: \(error.localizedDescription)")
+                }
             }
-            notes.append("TestFlight: \(email) added to \"\(groupName)\". For a new app, accept its invitation e-mail once; after that each build appears in TestFlight by itself.")
+            if notes.isEmpty { notes.append("TestFlight: you\(people.count > 1 ? " and your \(people.count - 1) tester(s)" : "") are in \"\(groupName)\": new builds reach TestFlight by themselves.") }
         } catch {
             let text = error.localizedDescription
             if text.contains("409") || text.localizedCaseInsensitiveContains("cannot be assigned") {
