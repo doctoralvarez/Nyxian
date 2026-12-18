@@ -19,6 +19,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # fork 1.3.0 (2026-12-18 12:15 America/Mazatlan): of your Macs' runners, always the one labelled "nyxian", which keeps the
+  # files compiled before. Whether it is free is asked of that runner only: a Henge build on another one no longer counts.
   # fork 1.2.0 (2026-12-18 08:30 America/Mazatlan): "Free disk space (your Mac)" before each build on your Mac.
   # fork 1.1.0 (2026-12-17 16:30 America/Mazatlan): your Mac only when it is FREE; busy -> GitHub's Mac at once.
   # fork: which Mac builds. Your own Mac (a self-hosted runner) when the repository
@@ -47,7 +49,7 @@ jobs:
         run: |
           github_mac='"xcode-27"'
           if [ "$WANT" = "macos-latest" ]; then github_mac='"macos-latest"'; fi
-          own_mac='["self-hosted","macOS","ARM64"]'
+          own_mac='["self-hosted","nyxian"]'
           choice="$github_mac"
           if [ "$EVENT" != "pull_request" ] && [ "$WANT" = "self-hosted" ]; then
             if [ -z "$STATUS_TOKEN" ]; then
@@ -61,8 +63,8 @@ jobs:
                 runners=$(curl -fsS -H "Authorization: Bearer $STATUS_TOKEN" -H "Accept: application/vnd.github+json" \
                   "https://api.github.com/repos/$REPO/actions/runners?per_page=100" 2>/dev/null) || runners=""
                 if [ -z "$runners" ]; then free="error"; break; fi
-                free=$(printf '%s' "$runners" | jq '[.runners[] | select([.labels[].name] | index("self-hosted")) | select(.status == "online" and .busy == false)] | length')
-                any=$(printf '%s' "$runners" | jq '[.runners[] | select([.labels[].name] | index("self-hosted")) | select(.status == "online" or .busy == true)] | length')
+                free=$(printf '%s' "$runners" | jq '[.runners[] | select([.labels[].name | ascii_downcase] | index("nyxian")) | select(.status == "online" and .busy == false)] | length')
+                any=$(printf '%s' "$runners" | jq '[.runners[] | select([.labels[].name | ascii_downcase] | index("nyxian")) | select(.status == "online" or .busy == true)] | length')
                 if [ "$free" -gt 0 ] || [ "$any" -gt 0 ]; then break; fi
                 sleep 10    # a runner that just finished a job can look offline for a moment
               done
@@ -72,7 +74,7 @@ jobs:
                 for st in in_progress queued; do
                   for id in $(curl -fsS -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$REPO/actions/runs?status=$st&per_page=20" | jq -r '.workflow_runs[].id' 2>/dev/null); do
                     [ "$id" = "$GITHUB_RUN_ID" ] && continue
-                    n=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$REPO/actions/runs/$id/jobs" | jq '[.jobs[] | select(.status == "in_progress" or .status == "queued") | select(.labels | index("self-hosted"))] | length' 2>/dev/null || echo 0)
+                    n=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$REPO/actions/runs/$id/jobs" | jq '[.jobs[] | select(.status == "in_progress" or .status == "queued") | select(.labels | map(ascii_downcase) | index("nyxian"))] | length' 2>/dev/null || echo 0)
                     taken=$((taken + n))
                   done
                 done
