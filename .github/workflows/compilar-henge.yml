@@ -115,8 +115,12 @@ jobs:
         if: failure()
         run: grep -nE -B12 -A6 "error:" henge-ipa/Henge/ios/build/DerivedData.buildlog | cut -c1-600 | tail -150 || true
       - name: Upload Henge.ipa
-        uses: actions/upload-artifact@v4
+        # As the IPA itself, not inside a zip: Safari on the iPad gets stuck with the zip.
+        run: |
+          v=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' henge-ipa/Henge/ios/Henge/Info.plist)
+          rm -f henge-ipa/out/Henge_*.ipa; cp henge-ipa/out/Henge.ipa "henge-ipa/out/Henge_$v.ipa"
+      - uses: actions/upload-artifact@v7
         with:
-          name: Henge-ipa
-          path: henge-ipa/out/Henge.ipa
+          path: henge-ipa/out/Henge_*.ipa
+          archive: false
           if-no-files-found: error
