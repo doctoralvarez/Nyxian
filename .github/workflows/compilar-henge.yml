@@ -11,7 +11,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
-    runs-on: self-hosted
+    # Always Maquina-virtual-de-Jesus (label "henge"): it keeps the libraries already built, which take 10 minutes.
+    runs-on: [self-hosted, henge]
     timeout-minutes: 300
     defaults:
       run:
