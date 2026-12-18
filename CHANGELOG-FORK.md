@@ -5,6 +5,12 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.17.1 — 2026-12-17 19:40 (America/Mazatlan)
+
+- Last upload › Refresh State on an upload sent more than 75 minutes earlier
+  said "No answer from the Mac in 75 minutes" without checking, even when the
+  Mac had already answered. It now always reads the answer once first.
+
 ## 2.17.0 — 2026-12-17 18:55 (America/Mazatlan)
 
 - **Second runner on your Mac, only for App Store uploads** (label

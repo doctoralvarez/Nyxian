@@ -21,8 +21,12 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.8.0
+ Fork doctoralvarez/Nyxian — version 1.8.1
  Changelog:
+  - 1.8.1 (2026-12-17 19:40 America/Mazatlan): Refresh State on an upload sent more than 75 min ago said
+    "No answer from the Mac in 75 minutes" without looking, even when the Mac had
+    answered (Mi Examen 1.1 (3) had been uploaded fine). Now it always reads the
+    private release once first.
   - 1.8.0 (2026-12-17 18:55 America/Mazatlan): Preflight for Xcode on Mac compiles the app in Nyxian
     first (ForkCompileCheck, the same quiet build as Compile on Save): an error in
     the code is listed with its file right there, before the projects go to the
@@ -958,7 +962,8 @@ enum ForkXcodeOnMac {
         progress(lastStatus ?? "Waiting for a Mac… your Mac if it is on, GitHub's otherwise.")
         cancelled.remove(request)
         var first = true
-        while Date() < deadline {
+        /* 1.8.1: always looks at least once, so an answer that came while Nyxian was closed is read even after 75 min */
+        while first || Date() < deadline {
             /* 1.6.0: at once the first time (Refresh State), then every 15 s (1.7.0: stops at once if cancelled) */
             if !first {
                 for _ in 0..<15 {
