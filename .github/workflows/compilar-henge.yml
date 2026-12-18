@@ -1,0 +1,89 @@
+# Builds doctoralvarez/Henge on this repository's own Mac runner (a runner of a personal account serves one
+# repository only). This branch has nothing else. To build again, push to it.
+name: Henge IPA (own Mac)
+on:
+  push:
+    branches: [compilar-henge]
+permissions:
+  contents: read
+concurrency:
+  group: compilar-henge
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 300
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    env:
+      HUSK: ${{ github.workspace }}/henge-ipa/Husk
+      IOS_DEPS: ${{ github.workspace }}/henge-ipa/Husk/build/ios-arm64/sysroot
+      HENGE_IPA_OUT: ${{ github.workspace }}/henge-ipa/out/Henge.ipa
+    steps:
+      - name: Check this Mac
+        run: |
+          for d in /opt/homebrew/bin "$HOME/.cargo/bin"; do echo "$d" >> "$GITHUB_PATH"; done
+          export PATH="/opt/homebrew/bin:$HOME/.cargo/bin:$PATH"
+          echo "$RUNNER_NAME"; sw_vers; sysctl -n hw.ncpu hw.memsize; df -h /
+          xcode-select -p; xcodebuild -version; xcrun --sdk iphoneos --show-sdk-version
+          command -v brew || { echo "::error::Homebrew is missing"; exit 1; }
+          xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain || true
+          mkdir -p henge-ipa/out; rm -f henge-ipa/out/*
+      - name: Check out Henge
+        uses: actions/checkout@v4
+        with:
+          repository: doctoralvarez/Henge
+          ref: disco-ampliable
+          path: henge-ipa/Henge
+      - name: Test growing a disk, and its free space
+        working-directory: henge-ipa/Henge
+        run: |
+          git log -1 --format='%H %s'
+          make test-disk-growth
+          bash tests/test_disk_growth_apfs.sh
+      - name: Test the clipboard and the power button
+        working-directory: henge-ipa/Henge
+        run: make test-share-clipboard test-power-button
+      - name: Check out Husk
+        uses: actions/checkout@v4
+        with:
+          repository: Leviidev/Husk
+          path: henge-ipa/Husk
+          clean: false
+      - name: Install build tools
+        run: |
+          for t in xcodegen meson ninja pkg-config; do command -v $t >/dev/null || brew install $t; done
+          command -v rustup >/dev/null || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustup target add aarch64-apple-ios
+      - name: Fetch Husk's third-party sources
+        working-directory: henge-ipa/Husk
+        run: bash scripts/fetch_sources.sh
+      - name: Build the iOS libraries Henge needs
+        working-directory: henge-ipa/Husk
+        run: bash scripts/build_ios.sh libffi glib libslirp
+      - name: Build Husk's on-device pairing library
+        working-directory: henge-ipa/Husk
+        run: bash scripts/build_rppairing_ios.sh
+      - name: Copy prebuilt deps into Henge
+        working-directory: henge-ipa/Henge
+        run: zsh ios/scripts/fetch_deps.sh
+      - name: Build the restore stack
+        working-directory: henge-ipa/Henge
+        run: zsh tools/build_ios_restore.sh
+      - name: Build the engine
+        working-directory: henge-ipa/Henge
+        run: make ios-lib
+      - name: Package Henge.ipa
+        working-directory: henge-ipa/Henge
+        run: zsh ios/scripts/package_ipa.sh
+      - name: Show the build log if packaging failed
+        if: failure()
+        run: grep -nE -B12 -A6 "error:" henge-ipa/Henge/ios/build/DerivedData.buildlog | cut -c1-600 | tail -150 || true
+      - name: Upload Henge.ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: Henge-ipa
+          path: henge-ipa/out/Henge.ipa
+          if-no-files-found: error
