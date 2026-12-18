@@ -59,7 +59,21 @@ jobs:
           rustup target add aarch64-apple-ios
       - name: Fetch Husk's third-party sources
         working-directory: henge-ipa/Husk
-        run: bash scripts/fetch_sources.sh
+        # Only the three Henge uses: the others come from servers that can hang, and are for Husk's own emulator.
+        run: |
+          . scripts/sources.sh
+          mkdir -p third_party/sources third_party/build
+          for url in "$FFI_SRC" "$GLIB_SRC" "$SLIRP_SRC"; do
+            name=$(basename "$url"); file="third_party/sources/$name"; stamp="third_party/build/.unpacked-$name"
+            [ -f "$stamp" ] && { echo "[have] $name"; continue; }
+            if [ ! -s "$file" ]; then
+              echo "[get ] $url"
+              curl -fsSL --connect-timeout 20 --speed-limit 1000 --speed-time 30 --retry 6 --retry-delay 3 --retry-all-errors -o "$file.part" "$url"
+              mv "$file.part" "$file"
+            fi
+            tar -xf "$file" -C third_party/build && touch "$stamp"
+            echo "[ok  ] $name"
+          done
       - name: Build the iOS libraries Henge needs
         working-directory: henge-ipa/Husk
         run: bash scripts/build_ios.sh libffi glib libslirp
