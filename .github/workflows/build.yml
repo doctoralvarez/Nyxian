@@ -19,6 +19,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # fork 1.2.0 (2026-12-18 08:30 America/Mazatlan): "Free disk space (your Mac)" before each build on your Mac.
   # fork 1.1.0 (2026-12-17 16:30 America/Mazatlan): your Mac only when it is FREE; busy -> GitHub's Mac at once.
   # fork: which Mac builds. Your own Mac (a self-hosted runner) when the repository
   # variable NYXIAN_RUNNER is "self-hosted" AND it is online; if it is off or asleep,
@@ -101,6 +102,31 @@ jobs:
       BACKUP_REPO: ${{ vars.BACKUP_REPO || 'doctoralvarez/nyxian-sdk' }}
 
     steps:
+      - name: Free disk space (your Mac)
+        # fork: below 30 GB free (variable NYXIAN_MIN_FREE_GB changes it) it removes, oldest first, only what
+        # no job has touched in the last 6 hours (another runner of the same Mac may be building right now):
+        # Xcode DerivedData and Archives, then the App Store archive cache. Needs proper testing.
+        if: runner.environment == 'self-hosted'
+        continue-on-error: true
+        env:
+          MIN_GB: ${{ vars.NYXIAN_MIN_FREE_GB || '30' }}
+        run: |
+          free_gb() { df -g / | awk 'NR==2{print $4}'; }
+          echo "Free disk: $(free_gb) GB (minimum $MIN_GB GB)"
+          [ "$(free_gb)" -ge "$MIN_GB" ] && exit 0
+          # folders with nothing changed in 6 h, oldest first
+          viejos() { for d in "$@"; do [ -d "$d" ] || continue
+              [ -n "$(find "$d" -mmin -360 -print -quit 2>/dev/null)" ] && continue
+              printf '%s\t%s\n' "$(stat -f %m "$d")" "$d"; done | sort -n | cut -f2-; }
+          borrar() { while IFS= read -r d; do [ "$(free_gb)" -ge "$MIN_GB" ] && return 0
+              echo "Removing $d ($(du -sh "$d" 2>/dev/null | cut -f1))"; rm -rf "$d"; done; }
+          viejos "$HOME"/Library/Developer/Xcode/DerivedData/*/ | borrar
+          viejos "$HOME"/Library/Developer/Xcode/Archives/*/ | borrar
+          viejos "$HOME"/Library/Caches/NyxianAppStore/*/*/ | borrar
+          xcrun simctl delete unavailable >/dev/null 2>&1 || true
+          echo "Free disk now: $(free_gb) GB"
+          if [ "$(free_gb)" -lt 15 ]; then echo "::warning::Your Mac has only $(free_gb) GB free; the build may fail (No space left on device)"; fi
+
       - name: Show Xcode
         # fork: which Xcode and SDK built this IPA (the newest Xcode 27.x when there are several)
         run: |
