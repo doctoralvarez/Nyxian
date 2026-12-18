@@ -6,6 +6,7 @@ on:
     branches: [compilar-henge]
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: compilar-henge
   cancel-in-progress: true
@@ -20,6 +21,7 @@ jobs:
     env:
       HUSK: ${{ github.workspace }}/henge-ipa/Husk
       IOS_DEPS: ${{ github.workspace }}/henge-ipa/Husk/build/ios-arm64/sysroot
+      HENGE_ICON_CACHE: ${{ github.workspace }}/henge-ipa/icons
       HENGE_IPA_OUT: ${{ github.workspace }}/henge-ipa/out/Henge.ipa
     steps:
       - name: Check this Mac
@@ -90,6 +92,22 @@ jobs:
       - name: Build the engine
         working-directory: henge-ipa/Henge
         run: make ios-lib
+      # The virtual Mac may have no GPU when Xcode draws the icon; package_ipa.sh then uses the one kept here.
+      - name: Have a good icon at hand
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd henge-ipa/Henge
+          k=$(git rev-parse HEAD:ios/Henge/AppIcon.icon HEAD:ios/Henge/Assets.xcassets | shasum | cut -c1-16)
+          d="$HENGE_ICON_CACHE/$k"; echo "icon $k"
+          [ -f "$d/Assets.car" ] && { echo "already kept"; exit 0; }
+          [ "$k" = "6b14be20c4fdbd5e" ] || { echo "a new icon: it has to be drawn"; exit 0; }
+          t="$RUNNER_TEMP/icon"; rm -rf "$t"; mkdir -p "$t" "$d"
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -o "$t/a.zip" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/17255008691/zip"
+          unzip -q "$t/a.zip" -d "$t"
+          unzip -q -j "$t/Henge.ipa" 'Payload/Henge.app/AppIcon*.png' Payload/Henge.app/Assets.car -d "$t/i"
+          cp "$t"/i/* "$d/"; ls -l "$d"; rm -rf "$t"
       - name: Package Henge.ipa
         working-directory: henge-ipa/Henge
         run: zsh ios/scripts/package_ipa.sh
