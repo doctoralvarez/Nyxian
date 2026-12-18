@@ -21,8 +21,11 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.9.0
+ Fork doctoralvarez/Nyxian — version 1.10.0
  Changelog:
+  - 1.10.0 (2026-12-18 14:45 America/Mazatlan): "Xcode on Mac (recommended)" is the first section of the
+    App Store Connect screen (it was fourth, under API Key, Distribution Signing and App Icon), so the apps
+    to upload show without scrolling. Sections are named by their constant, not by position.
   - 1.9.0 (2026-12-17 21:10 America/Mazatlan): TestFlight Testers (button "TestFlight", top right):
     your apps › their TestFlight groups › who is in each. + adds a person (an
     internal group offers your team's users; an external one takes any
@@ -1037,7 +1040,8 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
     private var iconBusy: String?
 
     /// Sections
-    private let sAccount = 0, sSigning = 1, sIcon = 2, sXcode = 3, sUpload = 4, sStatus = 5
+    /* 1.10.0: Xcode on Mac first */
+    private let sXcode = 0, sAccount = 1, sSigning = 2, sIcon = 3, sUpload = 4, sStatus = 5
     private var xcodeApps: [NXProject] = []
     private var preflightOnly = false
 
@@ -1090,7 +1094,14 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
     private var cancelRows: Int { ForkXcodeOnMac.pending != nil ? 1 : 0 }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        ["API Key", "Distribution Signing", "App Icon (Assets.car)", "Xcode on Mac (recommended)", "Upload .ipa Directly", "Last Upload"][section]
+        switch section {
+        case sXcode: return "Xcode on Mac (recommended)"
+        case sAccount: return "API Key"
+        case sSigning: return "Distribution Signing"
+        case sIcon: return "App Icon (Assets.car)"
+        case sUpload: return "Upload .ipa Directly"
+        default: return "Last Upload"
+        }
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
