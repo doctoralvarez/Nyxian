@@ -5,6 +5,28 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.17.0 — 2026-12-17 18:55 (America/Mazatlan)
+
+- **Second runner on your Mac, only for App Store uploads** (label
+  `appstore-mac`, installed once with `tools/fork/setup_appstore_runner.sh`).
+  An upload no longer waits for a Nyxian build: both run at the same time.
+  Order for an upload: that runner when free → your Mac's main runner when
+  free → GitHub's Mac. With your Mac off, a Nyxian build on GitHub's Xcode 27
+  Mac and an upload run at the same time (the upload takes GitHub's standard
+  Mac when Xcode 27's is busy).
+- **Archive cache on your Mac**: per app, the project at a fixed path and its
+  own DerivedData, so the next version only recompiles what changed (trimmed
+  to 12 GB). DerivedData left by earlier uploads (one per upload, never
+  reused) is removed. Apple's WWDR certificates are downloaded once.
+- **Preflight compiles the app in Nyxian first** (Xcode on Mac): errors in the
+  code show on the iPad with their file before anything goes to the Mac.
+- **Set App Icon…** compiles the icon into Assets.car on a Mac by itself, in
+  the background; the next .ipa carries it.
+- Included since 2.16.1 (commits from 2026-12-16/17): Cancel This Upload,
+  Refresh State keeps the last progress, the Distribution certificate is kept
+  and reused, WWDR intermediates in the upload keychain, your Mac only when
+  it is free.
+
 ## 2.16.1 — 2026-12-15 21:04 (America/Mazatlan)
 
 - App Store Connect › Last upload no longer says "No upload yet" after you

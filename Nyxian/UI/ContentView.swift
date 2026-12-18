@@ -21,8 +21,12 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.55.0
+ Fork doctoralvarez/Nyxian — version 1.56.0
  Changelog:
+  - 1.56.0 (2026-12-17 18:55 America/Mazatlan): Set App Icon… also compiles the icon into Assets.car
+    (the App Store's asset catalog) on a Mac in the background and says when it
+    is ready; the next .ipa carries it by itself (no trip to Settings › App Store
+    Connect › App Icon).
   - 1.55.0 (2026-12-09 17:32 America/Mazatlan): New project › App › Interface "Broadcast
     Upload": a ReplayKit Broadcast Upload extension (SampleHandler.swift,
     the NSExtension block in Info-extra.plist), to turn on in its app's
@@ -3417,7 +3421,17 @@ extension ContentViewController {
                 try ForkAppIcon.install(image, in: project)
                 ForkProjectIconLookup.forget(project)
                 tableView.reloadData()
-                forkGitHubAlert("App Icon", "Saved. Build and run the app again to see it on the app. A square image of 1024 × 1024 works best.")
+                forkGitHubAlert("App Icon", "Saved. A square image of 1024 × 1024 works best.\nAssets.car (the App Store's asset catalog) is being compiled on a Mac in the background, a few minutes; the next .ipa you export carries it by itself.")
+                /* fork 1.56.0: Assets.car compiled by itself (actool on a Mac) */
+                let name = project.projectConfig.displayName ?? (project.url as URL).lastPathComponent
+                ForkASCIconCompiler.autoCompile(project) { problem in
+                    if let problem {
+                        NXAlertDiagnosticPresenter.notifyUser(with: .warning, withMessage: "\(name) icon: \(problem)", withDelay: 0.0)
+                    } else {
+                        ForkProjectIconLookup.forget(project)
+                        NXAlertDiagnosticPresenter.notifyUser(with: .note, withMessage: "\(name): Assets.car ready, it goes into the next .ipa.", withDelay: 0.0)
+                    }
+                }
             } catch {
                 NXAlertDiagnosticPresenter.notifyUser(with: .error, withMessage: error.localizedDescription, withDelay: 0.0)
             }

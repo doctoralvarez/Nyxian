@@ -1,5 +1,11 @@
-# fork doctoralvarez/Nyxian — version 1.12.0
+# fork doctoralvarez/Nyxian — version 1.13.0
 # Changelog:
+#  - 1.13.0 (2026-12-17 18:55 America/Mazatlan): a second runner on your Mac only for App Store uploads
+#    (label "appstore-mac", installed with tools/fork/setup_appstore_runner.sh, without the default labels so
+#    Build iOS App never takes it). Order: 1) that runner when it is free (in parallel with a Nyxian build on
+#    your Mac); 2) your Mac's main runner when it is free; 3) GitHub's Mac. When GitHub's Xcode 27 Mac is
+#    already building Nyxian (your Mac off or busy), the upload goes to GitHub's standard Mac (macos-latest)
+#    so both run at the same time instead of one waiting for the other.
 #  - 1.12.0 (2026-12-17 16:30 America/Mazatlan): your Mac builds only when it is FREE. If it is busy with
 #    another job (which goes on) or already has one waiting, this upload goes at once to GitHub's Mac
 #    (Xcode 27, then macos-latest as backup) instead of waiting in line.
@@ -139,6 +145,24 @@ jobs:
               echo "No RUNNER_STATUS_TOKEN: using your Mac (waits if it is off)"
               choice="$own_mac"
             else
+              # 1.13.0: the App Store runner of your Mac (label appstore-mac) first, when it is free and nothing waits for it
+              asfree=$(curl -fsS -H "Authorization: Bearer $STATUS_TOKEN" -H "Accept: application/vnd.github+json" \
+                "https://api.github.com/repos/$REPO/actions/runners?per_page=100" 2>/dev/null \
+                | jq '[.runners[] | select([.labels[].name] | index("appstore-mac")) | select(.status == "online" and .busy == false)] | length' 2>/dev/null || echo 0)
+              astaken=0
+              if [ "${asfree:-0}" -gt 0 ] 2>/dev/null; then
+                for st in in_progress queued; do
+                  for id in $(curl -fsS -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$REPO/actions/runs?status=$st&per_page=20" | jq -r '.workflow_runs[].id' 2>/dev/null); do
+                    [ "$id" = "$GITHUB_RUN_ID" ] && continue
+                    n=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$REPO/actions/runs/$id/jobs" | jq '[.jobs[] | select(.status == "in_progress" or .status == "queued") | select(.labels | index("appstore-mac"))] | length' 2>/dev/null || echo 0)
+                    astaken=$((astaken + n))
+                  done
+                done
+              fi
+              if [ "${asfree:-0}" -gt 0 ] 2>/dev/null && [ "$astaken" -eq 0 ]; then
+                echo "Your Mac's App Store runner is free: it builds (a Nyxian build on your Mac goes on at the same time)"
+                choice='["appstore-mac"]'
+              else
               # 1.12.0 (fork): your Mac only when it is FREE; if it is busy (or already has a job waiting for it)
               # this one goes at once to GitHub's Mac instead of waiting in line. The job your Mac is doing goes on.
               free="error"; any=0
@@ -173,19 +197,36 @@ jobs:
               else
                 echo "::notice::Your Mac is off or asleep: GitHub's Mac builds this one"
               fi
+              fi
+            fi
+          fi
+          # 1.13.0: GitHub's Xcode 27 Mac already building Nyxian (or waiting for it): this upload takes GitHub's
+          # standard Mac, so the two run at the same time
+          if [ "$choice" = '"xcode-27"' ]; then
+            busy27=0
+            for st in in_progress queued; do
+              for id in $(curl -fsS -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$REPO/actions/runs?status=$st&per_page=20" | jq -r '.workflow_runs[].id' 2>/dev/null); do
+                [ "$id" = "$GITHUB_RUN_ID" ] && continue
+                n=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$REPO/actions/runs/$id/jobs" | jq '[.jobs[] | select(.status == "in_progress" or .status == "queued") | select(.labels | index("xcode-27"))] | length' 2>/dev/null || echo 0)
+                busy27=$((busy27 + n))
+              done
+            done
+            if [ "$busy27" -gt 0 ]; then
+              echo "::notice::GitHub's Xcode 27 Mac is building Nyxian: this upload goes to GitHub's standard Mac at the same time"
+              choice='"macos-latest"'
             fi
           fi
           echo "runs_on=$choice" >> "$GITHUB_OUTPUT"
           # 1.9.0: backup on macos-latest only when GitHub's Mac is used and it is not macos-latest already
           fallback=false
-          case "$choice" in *self-hosted*|'"macos-latest"') ;; *) fallback=true ;; esac
+          case "$choice" in *self-hosted*|*appstore-mac*|'"macos-latest"') ;; *) fallback=true ;; esac
           echo "fallback=$fallback" >> "$GITHUB_OUTPUT"
           echo "Backup on macos-latest if that Mac is never assigned: $fallback"
           echo "Builds on: $choice"
           # 1.7.0: Nyxian's Last upload shows where it goes while it waits for that Mac
           case "$REQUEST" in selftest-*|"") ;; *)
             if [ -n "$SDK_TOKEN" ]; then
-              case "$choice" in *self-hosted*) who="Waiting for your Mac (self-hosted)"; sh=true ;; *) who="Waiting for GitHub's Mac ($(echo "$choice" | tr -d '"'))"; sh=false ;; esac
+              case "$choice" in *self-hosted*|*appstore-mac*) who="Waiting for your Mac (self-hosted)"; sh=true ;; *) who="Waiting for GitHub's Mac ($(echo "$choice" | tr -d '"'))"; sh=false ;; esac
               printf '{"selfHosted":%s,"runner":"","machine":"","stage":"queued","percent":2,"text":"%s","target":"","started":%s,"updated":%s}' \
                 "$sh" "$who" "$(date +%s)" "$(date +%s)" > "$RUNNER_TEMP/$REQUEST-status.json"
               GH_TOKEN="$SDK_TOKEN" gh release upload appstore-requests -R doctoralvarez/nyxian-sdk "$RUNNER_TEMP/$REQUEST-status.json" --clobber >/dev/null 2>&1 || true
@@ -241,7 +282,7 @@ jobs:
           python3 - <<'PY'
           import json, os
           first, backup, runs_on = os.environ["R_FIRST"], os.environ["R_BACKUP"], os.environ["RUNS_ON"]
-          if "self-hosted" in runs_on:
+          if "self-hosted" in runs_on or "appstore-mac" in runs_on:
               why = ("Your Mac stopped in the middle of the build (turned off, asleep, or lost network). "
                      "Keep it (and the virtual machine) awake and send it again.")
           elif first == "cancelled" and backup in ("skipped", "cancelled", ""):

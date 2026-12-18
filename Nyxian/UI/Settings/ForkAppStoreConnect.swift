@@ -21,8 +21,12 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.7.0
+ Fork doctoralvarez/Nyxian — version 1.8.0
  Changelog:
+  - 1.8.0 (2026-12-17 18:55 America/Mazatlan): Set App Icon… compiles the icon into Assets.car by itself
+    (ForkASCIconCompiler.autoCompile: actool on a Mac, in the background), so the
+    next .ipa already carries it; a newer icon replaces a compile still running.
+    Preflight's status says it compiles the app in Nyxian first.
   - 1.7.0 (2026-12-17 16:25 America/Mazatlan): Last Upload has "Cancel This Upload" while an upload is on
     its way (waiting for a Mac, or GitHub's Mac too slow): it cancels the run on
     GitHub, cleans its files and stops following it, so you can turn on your Mac
@@ -904,6 +908,37 @@ enum ForkASCIconCompiler {
         return id
     }
 
+    /* 1.8.0: Set App Icon… compiles Assets.car by itself, in the background (one at a time per project) */
+    private static var autoTasks: [String: Task<Void, Never>] = [:]
+
+    /// Starts compiling a project's new icon into Assets.car; `done` gets nil when it worked, else why not
+    @MainActor
+    static func autoCompile(_ project: NXProject, done: @escaping @MainActor (String?) -> Void) {
+        guard ForkWheelBuilder.token != nil else {
+            done("Assets.car was not compiled: add your GitHub token in Settings › Toolchain › iOS Builds, then App Store Connect › App Icon.")
+            return
+        }
+        let key = (project.url as URL).standardizedFileURL.path
+        autoTasks[key]?.cancel()
+        let name = project.projectConfig.displayName ?? (project.url as URL).lastPathComponent
+        let item = ProjectIcon(project: project, name: name)
+        autoTasks[key] = Task { @MainActor in
+            do {
+                try await compile(item) { _ in }
+                if !Task.isCancelled { done(nil) }
+            } catch is CancellationError {
+                /* a newer icon replaced this one */
+            } catch {
+                if !Task.isCancelled { done(error.localizedDescription) }
+            }
+            if !Task.isCancelled { autoTasks[key] = nil }
+        }
+    }
+
+    static func isCompiling(_ project: NXProject) -> Bool {
+        autoTasks[(project.url as URL).standardizedFileURL.path] != nil
+    }
+
     /// Sends Config/AppIcon.png to the Mac, waits for Assets.car and keeps it in Config/AssetCatalog
     static func compile(_ item: ProjectIcon, progress: @escaping (String) -> Void) async throws {
         let projectURL = item.project.url as URL
@@ -1525,7 +1560,7 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
 
     private func preflightProject(_ app: NXProject, then mode: ForkXcodeOnMac.Mode?) {
         let name = app.projectConfig.displayName ?? (app.url as URL).lastPathComponent
-        setStatus("Preflight of \(name)…", messages: [])
+        setStatus("Preflight of \(name): compiling it in Nyxian, then checking…", messages: [])
         Task { @MainActor in
             let findings = await ForkPreflight.check(project: app, forXcode: true)
             self.setStatus("Preflight of \(name): \(findings.filter { $0.level == .error }.count) error(s).", messages: [])

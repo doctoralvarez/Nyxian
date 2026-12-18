@@ -21,8 +21,11 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.24.0
+ Fork doctoralvarez/Nyxian — version 1.25.0
  Changelog:
+  - 1.25.0 (2026-12-17 18:55 America/Mazatlan): ForkCompileCheck — Preflight for Xcode on Mac compiles
+    the app here first (the quiet build of Compile on Save) and lists the
+    errors with their file, before the projects go to the Mac.
   - 1.24.0 (2026-12-09 17:31 America/Mazatlan): Broadcast Upload extensions (ReplayKit).
     * Extension kinds: widget, Share and Broadcast Upload
       (com.apple.broadcast-services-upload). The point comes from the
@@ -2003,6 +2006,61 @@ enum ForkCompileOnSave {
                     try builder.build()
                 } catch {
                     /* errors show up when you Run, as always */
+                }
+            }
+        }
+    }
+}
+
+// MARK: - fork 1.25.0: Preflight compiles the app in Nyxian first
+
+/// Before an app goes to Xcode on Mac, Preflight compiles it here (the same quiet
+/// build as Compile on Save), so an error in the code shows on the iPad in seconds
+/// instead of after a trip to the Mac.
+enum ForkCompileCheck {
+    struct Outcome {
+        /// true: compiles; false: errors; nil: not compiled now (another build has the project)
+        let ok: Bool?
+        let errors: [String]
+    }
+
+    static func run(_ project: NXProject) async -> Outcome {
+        await withCheckedContinuation { (cont: CheckedContinuation<Outcome, Never>) in
+            MDKPthreadDispatch {
+                autoreleasepool {
+                    NXBootstrap.shared().waitTillDone()
+                    let lock = ForkProjectBuildLock.lock(for: project)
+                    guard lock.try() else {
+                        cont.resume(returning: Outcome(ok: nil, errors: ["Another build of this project is running."]))
+                        return
+                    }
+                    defer { lock.unlock() }
+                    NXBuilder.forkSetupLock.lock()
+                    ForkSDKPatches.ensure()
+                    NXBuilder.forkSetupLock.unlock()
+                    project.projectConfig.reloadData()
+                    guard let builder = NXBuilder(project: project) else {
+                        cont.resume(returning: Outcome(ok: nil, errors: ["The build could not be prepared."]))
+                        return
+                    }
+                    builder.forkJob = ForkParallelExport.Job(project: project)
+                    do {
+                        try builder.headsup(buildType: .build)
+                        try builder.clean()
+                        try builder.prepare()
+                        try builder.build()
+                        cont.resume(returning: Outcome(ok: true, errors: []))
+                    } catch {
+                        var lines: [String] = []
+                        for (key, object) in builder.database.debugObjects.sorted(by: { $0.key < $1.key }) {
+                            let file = (key as NSString).lastPathComponent
+                            for item in object.debugItems where item.severity == .error || item.severity == .fatal {
+                                lines.append(key == "Internal" ? item.message : "\(file): \(item.message)")
+                            }
+                        }
+                        if lines.isEmpty { lines = [error.localizedDescription] }
+                        cont.resume(returning: Outcome(ok: false, errors: Array(lines.prefix(8))))
+                    }
                 }
             }
         }

@@ -1,5 +1,12 @@
-# fork doctoralvarez/Nyxian — version 1.2.0 (2026-12-17 16:20 America/Mazatlan)
+# fork doctoralvarez/Nyxian — version 1.3.0 (2026-12-17 18:55 America/Mazatlan)
 # Changelog:
+#  - 1.3.0 (2026-12-17 18:55 America/Mazatlan): on your own Mac the archive keeps a cache per app and runner
+#    (~/Library/Caches/NyxianAppStore/<runner>/<app>: the project at a fixed path, synced by content so
+#    unchanged files keep their date, and its own DerivedData), so the next version of the same app only
+#    recompiles what changed. The cache is trimmed to 12 GB (oldest app first; NYXIAN_APPSTORE_CACHE_GB
+#    changes it, NYXIAN_APPSTORE_CACHE=0 turns it off). The DerivedData folders left by earlier uploads
+#    (one per upload, never reused: they filled the disk) are removed. Apple's WWDR certificates are
+#    downloaded once and kept in that cache. Runs on the "appstore-mac" runner too.
 #  - 1.2.0 (2026-12-17 16:20 America/Mazatlan): "the Apple Distribution certificate could not be added to the
 #    keychain" on your own Mac: a fresh macOS lacks Apple's intermediate certificates (WWDR G3/G4), so the
 #    certificate was in the keychain but not valid. They are downloaded from apple.com and added to the
@@ -18,7 +25,7 @@ on:
   workflow_call:
     inputs:
       runs_on:
-        description: 'runs-on as JSON: "\"xcode-27\"", "\"macos-latest\"" or ["self-hosted","macOS","ARM64"]'
+        description: 'runs-on as JSON: "\"xcode-27\"", "\"macos-latest\"", ["self-hosted","macOS","ARM64"] or ["appstore-mac"]'
         required: true
         type: string
     outputs:
@@ -223,9 +230,26 @@ jobs:
         run: |
           printf '{"ok":false,"stage":"archive"}' > "$WORK/out/result.json"
           SCHEME=$(cat "$WORK/scheme.txt")
-          cd "$WORK/request"
+          SRC="$WORK/request"; DD=()
+          # 1.3.0: your own Mac keeps a cache per app, so the next version only recompiles what changed
+          if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ] && [ "${NYXIAN_APPSTORE_CACHE:-1}" != "0" ]; then
+            CACHE="$HOME/Library/Caches/NyxianAppStore"
+            # DerivedData of earlier uploads (a new folder per upload, never reused) goes away
+            for d in "$HOME"/Library/Developer/Xcode/DerivedData/*/; do
+              wp=$(/usr/libexec/PlistBuddy -c "Print :WorkspacePath" "$d/info.plist" 2>/dev/null || true)
+              case "$wp" in */appstore-*) [ -e "$wp" ] || rm -rf "$d" ;; esac
+            done
+            SLOT="$CACHE/$(printf '%s' "$RUNNER_NAME" | tr -c 'A-Za-z0-9._-' '_')/$(printf '%s' "$SCHEME" | tr -c 'A-Za-z0-9._-' '_')"
+            mkdir -p "$SLOT/src" "$SLOT/dd"
+            # by content: unchanged files keep their date, so Xcode sees them as built
+            rsync -rc --delete "$WORK/request/" "$SLOT/src/"
+            touch "$SLOT"
+            SRC="$SLOT/src"; DD=(-derivedDataPath "$SLOT/dd")
+            echo "Archive cache: $(du -sh "$SLOT/dd" 2>/dev/null | cut -f1) for $SCHEME" >> "$WORK/out/log.txt"
+          fi
+          cd "$SRC"
           xcodebuild -version > "$WORK/out/xcode-version.txt"
-          ARGS=(-project "$SCHEME.xcodeproj" -scheme "$SCHEME" -configuration Release -destination "generic/platform=iOS" -archivePath "$WORK/App.xcarchive")
+          ARGS=(-project "$SCHEME.xcodeproj" -scheme "$SCHEME" -configuration Release -destination "generic/platform=iOS" -archivePath "$WORK/App.xcarchive" "${DD[@]}")
           # unsigned in both modes: signing at archive time would make Xcode create
           # iOS App Development profiles with the key, which Apple refuses
           python3 "$GITHUB_WORKSPACE/nyxian/tools/fork/appstore/progress.py" set archive 10 "Xcode is building (archive)" || true
@@ -238,6 +262,16 @@ jobs:
           kill "$WPID" 2>/dev/null || true
           [ "$RC" -eq 0 ] || exit "$RC"
           python3 "$GITHUB_WORKSPACE/nyxian/tools/fork/appstore/progress.py" set archive 75 "Archive done" || true
+          # 1.3.0: the cache stays under 12 GB (oldest app first)
+          if [ -n "${CACHE:-}" ] && [ -d "$CACHE" ]; then
+            LIMIT=$(( ${NYXIAN_APPSTORE_CACHE_GB:-12} * 1024 * 1024 ))
+            while [ "$(du -sk "$CACHE" | cut -f1)" -gt "$LIMIT" ]; do
+              OLD=$(ls -dtr "$CACHE"/*/*/ 2>/dev/null | grep -v '/wwdr/' | head -1)
+              [ -n "$OLD" ] && [ "${OLD%/}" != "$SLOT" ] || break
+              echo "Archive cache: removing $(basename "$OLD") (oldest)" >> "$WORK/out/log.txt"
+              rm -rf "$OLD"
+            done
+          fi
           # the archive has to hold the app's executable, or there is nothing to sign
           APP=$(ls -d "$WORK/App.xcarchive/Products/Applications/"*.app 2>/dev/null | head -1)
           EXE=$( [ -n "$APP" ] && /usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP/Info.plist" 2>/dev/null )
@@ -308,9 +342,12 @@ jobs:
           security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
           echo "KC=$KC" >> "$GITHUB_ENV"
           # 1.2.0: Apple's intermediate certificates (a fresh macOS, like a self-hosted Mac, may not have them)
+          # 1.3.0: downloaded once on your own Mac (kept in the archive cache), every time on GitHub's
+          CAS="$WORK/sign"
+          [ "$RUNNER_ENVIRONMENT" = "self-hosted" ] && CAS="$HOME/Library/Caches/NyxianAppStore/wwdr" && mkdir -p "$CAS"
           for CA in AppleWWDRCAG3 AppleWWDRCAG4; do
-            if curl -fsSL "https://www.apple.com/certificateauthority/$CA.cer" -o "$WORK/sign/$CA.cer"; then
-              security import "$WORK/sign/$CA.cer" -k "$KC" >/dev/null 2>&1 || true
+            if [ -s "$CAS/$CA.cer" ] || curl -fsSL "https://www.apple.com/certificateauthority/$CA.cer" -o "$CAS/$CA.cer"; then
+              security import "$CAS/$CA.cer" -k "$KC" >/dev/null 2>&1 || true
             fi
           done
           IDS=$(security find-identity -v -p codesigning "$KC" | grep -c "Apple Distribution" || true)

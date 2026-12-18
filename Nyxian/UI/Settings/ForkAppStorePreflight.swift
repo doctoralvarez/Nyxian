@@ -21,8 +21,12 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.7.0
+ Fork doctoralvarez/Nyxian — version 1.8.0
  Changelog:
+  - 1.8.0 (2026-12-17 18:55 America/Mazatlan): Preflight for Xcode on Mac compiles the app in Nyxian
+    first (ForkCompileCheck, the same quiet build as Compile on Save): an error in
+    the code is listed with its file right there, before the projects go to the
+    Mac.
   - 1.7.0 (2026-12-17 16:25 America/Mazatlan): Refresh State no longer goes back to "Waiting for a Mac"
     for a moment while the Mac replaces <request>-status.json: the last progress
     seen is kept (Pending.lastStatus). New ForkXcodeOnMac.cancel(): cancels the
@@ -273,6 +277,22 @@ enum ForkPreflight {
         if build.range(of: #"^\d+(\.\d+){0,2}$"#, options: .regularExpression) == nil {
             out.append(.init(level: .error, code: nil, title: "Build \"\(build)\"",
                              detail: "The build (CFBundleVersion) is up to three numbers with dots."))
+        }
+
+        // 1.8.0: the app compiles in Nyxian first, so an error in the code shows here, not after a trip to the Mac
+        if forXcode {
+            let compiled = await ForkCompileCheck.run(app)
+            switch compiled.ok {
+            case .some(true):
+                out.append(.init(level: .ok, code: nil, title: "\(name) compiles in Nyxian",
+                                 detail: "Its widgets and extensions are compiled by Xcode on the Mac."))
+            case .some(false):
+                out.append(.init(level: .error, code: nil, title: "\(name) does not compile in Nyxian",
+                                 detail: compiled.errors.joined(separator: "\n") + "\nXcode on the Mac would most likely stop at the same place: fix it (the editor's Issues list has the lines), then Preflight again."))
+            case .none:
+                out.append(.init(level: .info, code: nil, title: "Not compiled in Nyxian now",
+                                 detail: compiled.errors.joined(separator: " ") + " Xcode on the Mac compiles it anyway."))
+            }
         }
 
         // App Store Connect: the app record and the builds it already has
