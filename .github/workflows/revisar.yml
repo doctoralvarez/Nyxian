@@ -1,20 +1,19 @@
-name: Henge IPA without the zip
+name: Runner log format (temporary)
 on:
   push:
     branches: [revisar-ipa]
-permissions:
-  actions: read
+permissions: {}
 jobs:
-  ipa:
+  look:
+    name: Nombre visible del trabajo
     runs-on: ubuntu-latest
     steps:
-      - env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Primer paso con nombre
+        run: ps axo pid,ppid,args | grep -i 'runner\.' | grep -v grep
+      - name: Segundo paso
         run: |
-          gh api repos/${{ github.repository }}/actions/artifacts/17263867710/zip > a.zip
-          unzip -q a.zip && unzip -tq Henge.ipa && mv Henge.ipa Henge_0.4.1.ipa && ls -l *.ipa
-      - uses: actions/upload-artifact@v7
-        with:
-          path: Henge_0.4.1.ipa
-          archive: false
-          if-no-files-found: error
+          d=$(dirname $(dirname $(readlink -f /proc/$(pgrep -f Runner.Worker | head -1)/exe))); echo "root $d"; ls -la $d $d/_diag 
+          head -c 400 $d/.runner | sed 's/"gitHubUrl.*//' || true
+          w=$(ls $d/_diag/Worker_*.log | tail -1); ls -l $w
+          grep -nE "Processing step|jobDisplayName|Job result|result after|\"workflow\"|Starting the step|finish" $w | cut -c1-220 | head -40
+          r=$(ls $d/_diag/Runner_*.log | tail -1); grep -nE "Running job|completed with|result" $r | cut -c1-220 | head
