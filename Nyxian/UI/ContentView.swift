@@ -21,8 +21,11 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.56.0
+ Fork doctoralvarez/Nyxian — version 1.57.0
  Changelog:
+  - 1.57.0 (2026-12-20 15:00 America/Mazatlan): projects list › hold a project › "Subir a Connect" (right
+    after Export .ipa): opens App Store Connect on its own and runs Preflight,
+    then Xcode → App Store Connect for that app; Last upload follows it there.
   - 1.56.0 (2026-12-17 18:55 America/Mazatlan): Set App Icon… also compiles the icon into Assets.car
     (the App Store's asset catalog) on a Mac in the background and says when it
     is ready; the next .ipa carries it by itself (no trip to Settings › App Store
@@ -1181,6 +1184,16 @@ import Network
                 ForkExportAssistant.present(from: self, project: project)
             }
             
+            /* fork 1.57.0: Preflight, then Xcode → App Store Connect, without going to Settings */
+            let uploadConnect: UIAction = UIAction(title: "Subir a Connect", image: UIImage(systemName: "icloud.and.arrow.up.fill")) { _ in
+                guard let project = self.forkProject(at: indexPath) else { return }
+                let connect = ForkAppStoreConnectViewController(style: .insetGrouped)
+                connect.uploadOnAppear = project
+                let nav = UINavigationController(rootViewController: connect)
+                nav.modalPresentationStyle = .formSheet
+                self.present(nav, animated: true)
+            }
+            
             /* fork */
             let exportSwiftPM: UIAction = UIAction(title: "Export as Swift Playgrounds App", image: UIImage(systemName: "swift")) { _ in
                 guard let project = self.forkProject(at: indexPath) else { return }
@@ -1222,7 +1235,7 @@ import Network
                 ForkFilesApp.open(project.url, from: self)
             }
             
-            return UIMenu(children: [exportIPA, export, exportSwiftPM, updateSwiftPM, setIcon, rename, showInFiles, item])
+            return UIMenu(children: [exportIPA, uploadConnect, export, exportSwiftPM, updateSwiftPM, setIcon, rename, showInFiles, item])
         }
     }
     

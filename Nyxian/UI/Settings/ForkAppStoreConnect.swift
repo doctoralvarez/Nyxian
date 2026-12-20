@@ -21,8 +21,12 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.10.0
+ Fork doctoralvarez/Nyxian — version 1.11.0
  Changelog:
+  - 1.11.0 (2026-12-20 15:00 America/Mazatlan): uploadOnAppear — opened from the projects list (hold a
+    project › Subir a Connect) it runs Preflight, then Xcode → App Store Connect
+    for that app right away, with Last upload following it; a Done button when
+    it is opened on its own.
   - 1.10.0 (2026-12-18 14:45 America/Mazatlan): "Xcode on Mac (recommended)" is the first section of the
     App Store Connect screen (it was fourth, under API Key, Distribution Signing and App Icon), so the apps
     to upload show without scrolling. Sections are named by their constant, not by position.
@@ -1045,10 +1049,29 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
     private var xcodeApps: [NXProject] = []
     private var preflightOnly = false
 
+    /* 1.11.0: projects list › hold a project › Subir a Connect: Preflight, then Xcode → App Store Connect */
+    @objc var uploadOnAppear: NXProject?
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard let project = uploadOnAppear else { return }
+        uploadOnAppear = nil
+        let path = (project.url as URL).standardizedFileURL.path
+        guard let app = ForkXcodeOnMac.apps().first(where: { ($0.url as URL).standardizedFileURL.path == path }) else {
+            alert("Subir a Connect", "\(project.projectConfig.displayName ?? "This project") is not an app Xcode on Mac can upload (an extension goes inside its app: upload the app).")
+            return
+        }
+        preflightProject(app, then: .upload)
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "App Store Connect"
         tableView.keyboardDismissMode = .onDrag
+        /* 1.11.0: opened on its own (Subir a Connect): a Done button */
+        if navigationController?.viewControllers.first === self, presentingViewController != nil {
+            navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+        }
         /* 1.9.0: TestFlight Testers: who is in each TestFlight group, without App Store Connect's web */
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: "TestFlight", image: UIImage(systemName: "person.2.badge.plus"), primaryAction: UIAction { [weak self] _ in
             self?.navigationController?.pushViewController(ForkTestFlightAppsViewController(style: .insetGrouped), animated: true)

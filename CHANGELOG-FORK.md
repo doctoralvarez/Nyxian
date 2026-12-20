@@ -5,6 +5,15 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.20.0 — 2026-12-20 15:00 (America/Mazatlan)
+
+- Projects list › hold a project › **Subir a Connect** (right after Export
+  .ipa): Preflight, then Xcode → App Store Connect for that app, without going
+  to Settings › App Store Connect and finding it in the list. The App Store
+  Connect window opens on its own, so Last upload shows the progress.
+- Build iOS App retries the private certificate download (a GitHub 504 had
+  left 2.19.0 without its -cert.ipa).
+
 ## 2.19.0 — 2026-12-20 04:20 (America/Mazatlan)
 
 - **Debug and Release like Xcode** (Settings › Toolchain › Speed › Run Builds
