@@ -5,6 +5,12 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.21.1 — 2026-12-20 16:50 (America/Mazatlan)
+
+- Import App from Zip: when the zip's projects already exist they are replaced
+  right away, with no Import or Replace questions; only the result shows, with
+  OK and Subir a Connect. A zip of new projects still asks first.
+
 ## 2.21.0 — 2026-12-20 15:55 (America/Mazatlan)
 
 From Claude's zip to App Store Connect in fewer taps (from the screen

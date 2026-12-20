@@ -1,6 +1,11 @@
 /*
- Fork doctoralvarez/Nyxian — version 1.5.0
+ Fork doctoralvarez/Nyxian — version 1.6.0
  Changelog:
+  - 1.6.0 (2026-12-20 16:50 America/Mazatlan): a zip whose projects already exist is imported over them
+    right away (Replace: Swift files replaced; Config, bundle ID, name, icon and
+    extensions stay; new parts are created): no Import / Replace questions,
+    only the result with OK and Subir a Connect. A zip of new projects still
+    shows what it will create first.
   - 1.5.0 (2026-12-20 15:55 America/Mazatlan): faster from Claude's zip to App Store Connect.
     The import button is a menu: "Importar <newest zip>" of a zips folder you
     choose once (subfolders too, newest first), Choose Zip… (opens in the
@@ -930,6 +935,11 @@ extension ContentViewController {
             batch = try ForkAppZipImport.analyze(zip: url)
         } catch {
             NXAlertDiagnosticPresenter.notifyUser(with: .error, withMessage: error.localizedDescription, withDelay: 0.0)
+            return
+        }
+        /* 1.6.0: projects that already exist: replaced right away, no questions (only the result with Subir a Connect) */
+        if !ForkAppZipImport.conflicts(batch).isEmpty {
+            forkRunAppZipImport(batch, replace: true)
             return
         }
         let alert = UIAlertController(title: "Import App from Zip", message: ForkAppZipImport.summary(batch), preferredStyle: .alert)
