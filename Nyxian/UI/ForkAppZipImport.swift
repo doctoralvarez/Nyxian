@@ -1,6 +1,12 @@
 /*
- Fork doctoralvarez/Nyxian — version 1.4.2
+ Fork doctoralvarez/Nyxian — version 1.5.0
  Changelog:
+  - 1.5.0 (2026-12-20 15:55 America/Mazatlan): faster from Claude's zip to App Store Connect.
+    The import button is a menu: "Importar <newest zip>" of a zips folder you
+    choose once (subfolders too, newest first), Choose Zip… (opens in the
+    folder of the last zip; the original zip is copied, never touched), and
+    the folder setting. After an import, "Subir a Connect" sends the imported
+    app (Preflight, then Xcode → App Store Connect) right from the alert.
   - 1.4.2 (2026-12-09 18:46 America/Mazatlan): a folder that is an Xcode copy of the
     app (it has a project.yml, an .xcodeproj, an .xcworkspace or a
     .github folder, e.g. "DuplicaPantalla_GitHub" with App / Extension /
@@ -853,12 +859,69 @@ enum ForkAppZipImport {
 // MARK: - Projects: the button and the picker
 
 extension ContentViewController {
+    /* 1.5.0: the picker opens in the folder of the last zip; the zip is copied here, the original stays */
     func forkPresentAppZipPicker() {
-        forkPickPurpose = .importAppZip
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.zip], asCopy: true)
-        picker.delegate = self
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.zip], asCopy: false)
+        if let last = ForkAppZipInbox.lastFolder { picker.directoryURL = last }
+        ForkAppZipInbox.pick(picker) { [weak self] url in
+            ForkAppZipInbox.lastFolder = url.deletingLastPathComponent()
+            self?.forkImportCopy(of: url)
+        }
         picker.modalPresentationStyle = .formSheet
         present(picker, animated: true)
+    }
+
+    /// 1.5.0: the button's menu: the newest zip of your zips folder in one tap, or the picker
+    func forkAppZipMenu() -> UIMenu {
+        let dynamic = UIDeferredMenuElement.uncached { [weak self] completion in
+            var items: [UIMenuElement] = []
+            if let zip = ForkAppZipInbox.newestZip() {
+                let age = RelativeDateTimeFormatter().localizedString(for: zip.date, relativeTo: Date())
+                items.append(UIAction(title: "Importar \(zip.url.lastPathComponent)", subtitle: age, image: UIImage(systemName: "bolt.fill")) { _ in
+                    self?.forkImportFromInbox(zip.url)
+                })
+            } else if let folder = ForkAppZipInbox.folder {
+                items.append(UIAction(title: "No zips in \(folder.lastPathComponent)", attributes: .disabled) { _ in })
+            }
+            items.append(UIAction(title: "Choose Zip…", image: UIImage(systemName: "doc.zipper")) { _ in self?.forkPresentAppZipPicker() })
+            let folderTitle = ForkAppZipInbox.folder.map { "Zips Folder: \($0.lastPathComponent)…" } ?? "Choose Zips Folder…"
+            items.append(UIMenu(options: .displayInline, children: [
+                UIAction(title: folderTitle, image: UIImage(systemName: "folder.badge.gearshape")) { _ in
+                    let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
+                    ForkAppZipInbox.pick(picker) { url in
+                        ForkAppZipInbox.setFolder(url)
+                        NXAlertDiagnosticPresenter.notifyUser(with: .note, withMessage: "Zips folder: \(url.lastPathComponent). The import button now offers its newest zip (subfolders too).", withDelay: 0.0)
+                    }
+                    self?.present(picker, animated: true)
+                }
+            ]))
+            completion(items)
+        }
+        return UIMenu(title: "Import App from Zip", children: [dynamic])
+    }
+
+    private func forkImportFromInbox(_ url: URL) {
+        guard let folder = ForkAppZipInbox.folder else { return }
+        let access = folder.startAccessingSecurityScopedResource()
+        defer { if access { folder.stopAccessingSecurityScopedResource() } }
+        forkImportCopy(of: url)
+    }
+
+    /// Copies a zip somewhere of ours (the original is never touched) and imports the copy
+    private func forkImportCopy(of url: URL) {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent("fork-appzip-\(UUID().uuidString)-\(url.lastPathComponent)")
+        var failure: Error?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: nil) { readable in
+            do { try FileManager.default.copyItem(at: readable, to: copy) } catch { failure = error }
+        }
+        guard failure == nil, FileManager.default.fileExists(atPath: copy.path) else {
+            NXAlertDiagnosticPresenter.notifyUser(with: .error, withMessage: "Could not read \(url.lastPathComponent): \(failure?.localizedDescription ?? "not downloaded yet").", withDelay: 0.0)
+            return
+        }
+        forkImportAppZip(copy)
+        try? FileManager.default.removeItem(at: copy)
     }
 
     func forkImportAppZip(_ url: URL) {
@@ -911,6 +974,92 @@ extension ContentViewController {
         if done.count > 1 { text += "\n\nThe extensions are on in their app's Export › Extensions." }
         if !failures.isEmpty { text += "\n\nNot imported:\n" + failures.joined(separator: "\n") }
         if !notes.isEmpty { text += "\n\n" + notes.joined(separator: "\n") }
-        self.forkGitHubAlert(failures.isEmpty ? "Imported" : "Imported (with problems)", text)
+        /* 1.5.0: the imported apps go to App Store Connect from here (Subir a Connect) */
+        let apps = ForkXcodeOnMac.apps()
+        let uploadable = done.compactMap { p in apps.first { ($0.url as URL).standardizedFileURL.path == (p.url as URL).standardizedFileURL.path } }
+        let alert = UIAlertController(title: failures.isEmpty ? "Imported" : "Imported (with problems)", message: text, preferredStyle: .alert)
+        for app in uploadable.prefix(4) {
+            let name = app.projectConfig.displayName ?? (app.url as URL).lastPathComponent
+            alert.addAction(UIAlertAction(title: uploadable.count == 1 ? "Subir a Connect" : "Subir \(name) a Connect", style: .default) { [weak self] _ in
+                self?.forkUploadToConnect(app)
+            })
+        }
+        alert.addAction(UIAlertAction(title: "OK", style: uploadable.isEmpty ? .default : .cancel))
+        self.present(alert, animated: true)
+    }
+
+    /// 1.5.0: Preflight, then Xcode → App Store Connect for one app (also the projects list's hold menu)
+    func forkUploadToConnect(_ project: NXProject) {
+        let connect = ForkAppStoreConnectViewController(style: .insetGrouped)
+        connect.uploadOnAppear = project
+        let nav = UINavigationController(rootViewController: connect)
+        nav.modalPresentationStyle = .formSheet
+        present(nav, animated: true)
+    }
+}
+
+/// 1.5.0: where your zips arrive (a folder you choose once, e.g. the one Claude's zips are saved in)
+enum ForkAppZipInbox {
+    private static let folderKey = "fork.appzip.folderBookmark"
+    private static let lastKey = "fork.appzip.lastFolder"
+    private static var delegates: [ObjectIdentifier: Delegate] = [:]
+
+    final class Delegate: NSObject, UIDocumentPickerDelegate {
+        let done: (URL) -> Void
+        init(_ done: @escaping (URL) -> Void) { self.done = done }
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            ForkAppZipInbox.delegates[ObjectIdentifier(controller)] = nil
+            if let url = urls.first { done(url) }
+        }
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            ForkAppZipInbox.delegates[ObjectIdentifier(controller)] = nil
+        }
+    }
+
+    /// Gives a picker its own delegate (kept until it closes)
+    static func pick(_ picker: UIDocumentPickerViewController, done: @escaping (URL) -> Void) {
+        let d = Delegate(done)
+        delegates[ObjectIdentifier(picker)] = d
+        picker.delegate = d
+    }
+
+    static var lastFolder: URL? {
+        get { UserDefaults.standard.string(forKey: lastKey).map { URL(fileURLWithPath: $0, isDirectory: true) } }
+        set { UserDefaults.standard.set(newValue?.path, forKey: lastKey) }
+    }
+
+    static func setFolder(_ url: URL) {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        if let data = try? url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil) { UserDefaults.standard.set(data, forKey: folderKey) }
+    }
+
+    static var folder: URL? {
+        guard let data = UserDefaults.standard.data(forKey: folderKey) else { return nil }
+        var stale = false
+        guard let url = try? URL(resolvingBookmarkData: data, bookmarkDataIsStale: &stale) else { return nil }
+        if stale { setFolder(url) }
+        return url
+    }
+
+    /// The newest .zip in the folder and its subfolders (3 levels)
+    static func newestZip() -> (url: URL, date: Date)? {
+        guard let root = folder else { return nil }
+        let access = root.startAccessingSecurityScopedResource()
+        defer { if access { root.stopAccessingSecurityScopedResource() } }
+        let keys: [URLResourceKey] = [.contentModificationDateKey, .isRegularFileKey]
+        guard let e = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return nil }
+        var best: (URL, Date)?
+        var seen = 0
+        for case let url as URL in e {
+            seen += 1
+            if seen > 5000 { break }
+            if e.level > 3 { e.skipDescendants(); continue }
+            guard url.pathExtension.lowercased() == "zip",
+                  let v = try? url.resourceValues(forKeys: Set(keys)), v.isRegularFile == true else { continue }
+            let date = v.contentModificationDate ?? .distantPast
+            if best == nil || date > best!.1 { best = (url, date) }
+        }
+        return best.map { (url: $0.0, date: $0.1) }
     }
 }

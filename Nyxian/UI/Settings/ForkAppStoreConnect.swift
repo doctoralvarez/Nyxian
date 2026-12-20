@@ -21,8 +21,11 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.11.0
+ Fork doctoralvarez/Nyxian — version 1.12.0
  Changelog:
+  - 1.12.0 (2026-12-20 15:55 America/Mazatlan): Subir a Connect goes straight to Xcode → App Store Connect
+    when Preflight finds no errors (its window only shows up when something
+    must be fixed); the status follows from the start.
   - 1.11.0 (2026-12-20 15:00 America/Mazatlan): uploadOnAppear — opened from the projects list (hold a
     project › Subir a Connect) it runs Preflight, then Xcode → App Store Connect
     for that app right away, with Last upload following it; a Done button when
@@ -1061,7 +1064,7 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
             alert("Subir a Connect", "\(project.projectConfig.displayName ?? "This project") is not an app Xcode on Mac can upload (an extension goes inside its app: upload the app).")
             return
         }
-        preflightProject(app, then: .upload)
+        preflightProject(app, then: .upload, straightWhenClean: true)
     }
 
     override func viewDidLoad() {
@@ -1603,12 +1606,18 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
         present(sheet, animated: true)
     }
 
-    private func preflightProject(_ app: NXProject, then mode: ForkXcodeOnMac.Mode?) {
+    private func preflightProject(_ app: NXProject, then mode: ForkXcodeOnMac.Mode?, straightWhenClean: Bool = false) {
         let name = app.projectConfig.displayName ?? (app.url as URL).lastPathComponent
-        setStatus("Preflight of \(name): compiling it in Nyxian, then checking…", messages: [])
+        setStatus("Preflight of \(name): compiling it in Nyxian, then checking…", messages: [], follow: straightWhenClean)
         Task { @MainActor in
             let findings = await ForkPreflight.check(project: app, forXcode: true)
-            self.setStatus("Preflight of \(name): \(findings.filter { $0.level == .error }.count) error(s).", messages: [])
+            let errors = findings.filter { $0.level == .error }.count
+            self.setStatus("Preflight of \(name): \(errors) error(s).", messages: [])
+            /* 1.12.0: Subir a Connect: no errors, no window: straight to Xcode on Mac */
+            if straightWhenClean, errors == 0, let mode {
+                self.sendToXcode(app, mode: mode)
+                return
+            }
             var action: (title: String, run: () -> Void)?
             if let mode {
                 action = (mode == .upload ? "Xcode → App Store Connect" : "Xcode Check (no upload)", { self.sendToXcode(app, mode: mode) })

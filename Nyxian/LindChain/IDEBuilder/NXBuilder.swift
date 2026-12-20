@@ -21,8 +21,11 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.26.0
+ Fork doctoralvarez/Nyxian — version 1.27.0
  Changelog:
+  - 1.27.0 (2026-12-20 15:55 America/Mazatlan): Preflight's compile check waits (up to 3 min) for a build
+    of the project already running, such as the compile on save right after
+    an import, instead of saying "Not compiled in Nyxian now".
   - 1.26.0 (2026-12-20 04:20 America/Mazatlan): every build says on its thread which configuration it
     uses (ForkBuildConfig): Export the one of Settings › Toolchain › Speed ›
     Export Builds (its extensions too), Run, Compile on Save and Preflight the
@@ -2041,8 +2044,9 @@ enum ForkCompileCheck {
                     defer { ForkBuildConfig.end() }
                     NXBootstrap.shared().waitTillDone()
                     let lock = ForkProjectBuildLock.lock(for: project)
-                    guard lock.try() else {
-                        cont.resume(returning: Outcome(ok: nil, errors: ["Another build of this project is running."]))
+                    /* 1.27.0: a build already running (the compile on save after an import): wait for it, up to 3 min */
+                    guard lock.lock(before: Date().addingTimeInterval(180)) else {
+                        cont.resume(returning: Outcome(ok: nil, errors: ["Another build of this project ran for more than 3 minutes."]))
                         return
                     }
                     defer { lock.unlock() }

@@ -5,6 +5,20 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.21.0 — 2026-12-20 15:55 (America/Mazatlan)
+
+From Claude's zip to App Store Connect in fewer taps (from the screen
+recording of the workflow):
+- The **Import App from Zip** button is a menu: **Importar <newest zip>** of a
+  zips folder chosen once (subfolders too), **Choose Zip…** (now opens in the
+  folder of the last zip), and the folder setting.
+- After an import, the alert has **Subir a Connect** for the imported app.
+- **Subir a Connect** goes straight to Xcode on Mac when Preflight finds no
+  errors; the Preflight window only appears when something must be fixed,
+  and then its **Subir** button is at the top.
+- Preflight's compile check waits for the compile on save that follows an
+  import (up to 3 min) instead of skipping it.
+
 ## 2.20.0 — 2026-12-20 15:00 (America/Mazatlan)
 
 - Projects list › hold a project › **Subir a Connect** (right after Export

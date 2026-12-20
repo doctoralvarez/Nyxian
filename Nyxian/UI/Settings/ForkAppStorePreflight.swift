@@ -21,8 +21,10 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.9.0
+ Fork doctoralvarez/Nyxian — version 1.10.0
  Changelog:
+  - 1.10.0 (2026-12-20 15:55 America/Mazatlan): the Preflight window has its action (Xcode → App Store
+    Connect) at the top too, so it is one tap without scrolling.
   - 1.9.0 (2026-12-17 21:10 America/Mazatlan): ForkTestFlight has what the new TestFlight Testers screen
     needs: an app's groups, a group's testers, your team's users, add and remove
     a tester, the internal group "Yo" of any app. "Testers of all my apps"
@@ -1285,7 +1287,17 @@ final class ForkPreflightViewController: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "doc.on.doc"), style: .plain, target: self, action: #selector(copyReport))
+        let copy = UIBarButtonItem(image: UIImage(systemName: "doc.on.doc"), style: .plain, target: self, action: #selector(copyReport))
+        /* 1.10.0: the action (Xcode → App Store Connect) also at the top: no scrolling down to it */
+        if let action {
+            let go = UIBarButtonItem(title: "Subir", image: UIImage(systemName: "icloud.and.arrow.up.fill"), primaryAction: UIAction { [weak self] _ in
+                self?.dismiss(animated: true) { action.run() }
+            })
+            go.accessibilityLabel = action.title
+            navigationItem.rightBarButtonItems = [go, copy]
+        } else {
+            navigationItem.rightBarButtonItem = copy
+        }
         navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .close, target: self, action: #selector(close))
     }
 

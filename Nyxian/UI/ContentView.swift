@@ -21,8 +21,11 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.57.0
+ Fork doctoralvarez/Nyxian — version 1.58.0
  Changelog:
+  - 1.58.0 (2026-12-20 15:55 America/Mazatlan): the Import App from Zip button is a menu (newest zip of
+    your zips folder in one tap, Choose Zip…, the folder); Subir a Connect
+    shared with the import's alert (ForkAppZipImport 1.5.0).
   - 1.57.0 (2026-12-20 15:00 America/Mazatlan): projects list › hold a project › "Subir a Connect" (right
     after Export .ipa): opens App Store Connect on its own and runs Preflight,
     then Xcode → App Store Connect for that app; Last upload follows it there.
@@ -492,8 +495,8 @@ import Network
             ])
         )
         /* fork 1.54: Import App from Zip — its own button */
-        let appZipItem = UIBarButtonItem(image: UIImage(systemName: "shippingbox.and.arrow.backward"),
-                                         primaryAction: UIAction { [weak self] _ in self?.forkPresentAppZipPicker() })
+        /* fork 1.58.0: a menu: newest zip of your zips folder, Choose Zip…, the folder */
+        let appZipItem = UIBarButtonItem(image: UIImage(systemName: "shippingbox.and.arrow.backward"), menu: forkAppZipMenu())
         appZipItem.accessibilityLabel = "Import App from Zip"
         self.navigationItem.setRightBarButtonItems([createItem, importItem, appZipItem, pythonItem], animated: false)
         
@@ -1187,11 +1190,7 @@ import Network
             /* fork 1.57.0: Preflight, then Xcode → App Store Connect, without going to Settings */
             let uploadConnect: UIAction = UIAction(title: "Subir a Connect", image: UIImage(systemName: "icloud.and.arrow.up.fill")) { _ in
                 guard let project = self.forkProject(at: indexPath) else { return }
-                let connect = ForkAppStoreConnectViewController(style: .insetGrouped)
-                connect.uploadOnAppear = project
-                let nav = UINavigationController(rootViewController: connect)
-                nav.modalPresentationStyle = .formSheet
-                self.present(nav, animated: true)
+                self.forkUploadToConnect(project)
             }
             
             /* fork */
