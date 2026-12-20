@@ -47,7 +47,7 @@ jobs:
           bash tests/test_disk_growth_apfs.sh
       - name: Test the clipboard and the power button
         working-directory: henge-ipa/Henge
-        run: make test-share-clipboard test-power-button
+        run: make test-share-clipboard test-power-button test-hvsparse test-mac-snapshots
       - name: Check out Husk
         uses: actions/checkout@v4
         with:
