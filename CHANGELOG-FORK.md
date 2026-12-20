@@ -5,6 +5,17 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.19.0 — 2026-12-20 04:20 (America/Mazatlan)
+
+- **Debug and Release like Xcode** (Settings › Toolchain › Speed › Run Builds
+  / Export Builds (.ipa)):
+  - Debug: Swift `-Onone -DDEBUG`, C/ObjC `-O0 -DDEBUG=1` (so `#if DEBUG`
+    works as in Xcode). Default for both, as before plus the DEBUG define.
+  - Release: Swift `-O` whole module, C/ObjC `-Os -DNS_BLOCK_ASSERTIONS=1`,
+    linker `-dead_strip`: faster, smaller app, longer build.
+  - Export's extensions use Export's configuration; Run, Compile on Save and
+    Preflight use Run's. Changing a configuration compiles again once.
+
 ## 2.18.0 — 2026-12-17 21:10 (America/Mazatlan)
 
 - Settings › App Store Connect › **TestFlight** (top right): your apps › their

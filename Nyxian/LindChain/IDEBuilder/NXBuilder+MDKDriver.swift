@@ -21,8 +21,14 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 2.5.1
+ Fork doctoralvarez/Nyxian — version 2.6.0
  Changelog:
+  - 2.6.0 (2026-12-20 04:20 America/Mazatlan): Debug and Release like Xcode (ForkBuildConfig;
+    Settings › Toolchain › Speed › Run Builds / Export Builds). Debug: Swift
+    -Onone -DDEBUG, C/ObjC -O0 -DDEBUG=1 (so #if DEBUG works as in Xcode).
+    Release: Swift -O whole module, C/ObjC -Os -DNS_BLOCK_ASSERTIONS=1, linker
+    -dead_strip. The configuration is part of the flag signature, so changing
+    it compiles the project again once.
   - 2.5.1 (2026-12-06): batches failed at once ("stopped without a message"):
     a job's input files and output file are added to its arguments when it
     runs, and the batch job had them set (Swift jobs keep everything in their
@@ -349,6 +355,8 @@ extension NXBuilder {
 
     @objc static func usesOnePass(swiftFileCount: Int) -> Bool {
         if forcePerFile { return false }
+        /* 2.6.0: Release is whole module, like Xcode (unless it failed here: then -O file by file) */
+        if ForkBuildConfig.isRelease { return swiftFileCount >= 1 && !UserDefaults.standard.bool(forKey: onePassFailedKey) }
         if onePassMode == 0 && UserDefaults.standard.bool(forKey: onePassFailedKey) { return false }
         switch onePassMode {
         case 1: return swiftFileCount >= 1
@@ -360,15 +368,23 @@ extension NXBuilder {
 
     /// The flags NXPhaseEngine adds to the Swift driver
     @objc static func extraSwiftFlags(swiftFileCount: Int) -> [String] {
-        guard usesOnePass(swiftFileCount: swiftFileCount) else { return [] }
+        /* 2.6.0: Debug / Release like Xcode's (Settings › Toolchain › Speed) */
+        let config = ForkBuildConfig.swiftFlags
+        guard usesOnePass(swiftFileCount: swiftFileCount) else { return config }
         /* plain whole module: one object file (-num-threads broke the link) */
-        return ["-wmo"]
+        return config + ["-wmo"]
     }
+
+    /// 2.6.0: Debug / Release flags for C, C++ and Objective-C
+    @objc static func configClangFlags() -> [String] { ForkBuildConfig.clangFlags }
+    /// 2.6.0: Debug / Release flags for the linker
+    @objc static func configLinkerFlags() -> [String] { ForkBuildConfig.linkerFlags }
 
     /// Part of the build's flag signature: a change rebuilds everything
     static func signature(projectURL: URL) -> String {
         let flags = extraSwiftFlags(swiftFileCount: swiftFileCount(in: projectURL))
-        return flags.isEmpty ? "" : " fork-speed:" + flags.joined(separator: " ")
+        let config = " fork-config:" + ForkBuildConfig.current.rawValue + " " + (ForkBuildConfig.clangFlags + ForkBuildConfig.linkerFlags).joined(separator: " ")
+        return (flags.isEmpty ? "" : " fork-speed:" + flags.joined(separator: " ")) + config
     }
 
     /// Swift files of a project, as NXPhaseEngine finds them
@@ -1072,5 +1088,51 @@ enum ForkPreviewStripping {
             guard newArgs != args else { return job }
             return MDKJob(type: job.type, withArguments: newArgs, withInputFileURLs: job.inputFileURLs, withOutputFileURL: job.outputFileURL)
         }
+    }
+}
+
+
+// MARK: - fork 2.6.0: Debug and Release, like Xcode
+
+/// Xcode builds Run with the Debug configuration and Archive with Release.
+/// Nyxian does the same when asked (Settings › Toolchain › Speed › Run Builds /
+/// Export Builds), with the flags of Xcode's default settings:
+///   Debug:   Swift -Onone -DDEBUG · C/ObjC -O0 -DDEBUG=1
+///   Release: Swift -O, whole module · C/ObjC -Os -DNS_BLOCK_ASSERTIONS=1 · linker -dead_strip
+/// The configuration of a build is decided once, on the thread that builds it
+/// (NXBuilder.buildProject), so a compile on save running at the same time as
+/// a Release export keeps Debug.
+enum ForkBuildConfig: String {
+    case debug = "Debug"
+    case release = "Release"
+
+    static let runKey = "fork.build.config.run"
+    static let exportKey = "fork.build.config.export"
+    static let options = ["Debug", "Release"]
+    private static let threadKey = "fork.build.config"
+
+    /// What Run (and compile on save, Preflight) uses
+    static var forRun: ForkBuildConfig { UserDefaults.standard.integer(forKey: runKey) == 1 ? .release : .debug }
+    /// What Export (.ipa) uses, with the extensions it embeds
+    static var forExport: ForkBuildConfig { UserDefaults.standard.integer(forKey: exportKey) == 1 ? .release : .debug }
+
+    /// Sets the configuration of the build on this thread
+    static func begin(_ config: ForkBuildConfig) { Thread.current.threadDictionary[threadKey] = config.rawValue }
+    static func end() { Thread.current.threadDictionary.removeObject(forKey: threadKey) }
+
+    static var current: ForkBuildConfig {
+        if let raw = Thread.current.threadDictionary[threadKey] as? String, let c = ForkBuildConfig(rawValue: raw) { return c }
+        return forRun
+    }
+    static var isRelease: Bool { current == .release }
+
+    static var swiftFlags: [String] {
+        isRelease ? ["-O"] : ["-Onone", "-DDEBUG"]
+    }
+    static var clangFlags: [String] {
+        isRelease ? ["-Os", "-DNS_BLOCK_ASSERTIONS=1"] : ["-O0", "-DDEBUG=1"]
+    }
+    static var linkerFlags: [String] {
+        isRelease ? ["-dead_strip"] : []
     }
 }

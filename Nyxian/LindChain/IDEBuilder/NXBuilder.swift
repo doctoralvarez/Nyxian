@@ -21,8 +21,12 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.25.0
+ Fork doctoralvarez/Nyxian — version 1.26.0
  Changelog:
+  - 1.26.0 (2026-12-20 04:20 America/Mazatlan): every build says on its thread which configuration it
+    uses (ForkBuildConfig): Export the one of Settings › Toolchain › Speed ›
+    Export Builds (its extensions too), Run, Compile on Save and Preflight the
+    one of Run Builds.
   - 1.25.0 (2026-12-17 18:55 America/Mazatlan): ForkCompileCheck — Preflight for Xcode on Mac compiles
     the app here first (the quiet build of Compile on Save) and lists the
     errors with their file, before the projects go to the Mac.
@@ -631,6 +635,9 @@ final class NXBuilder: NSObject {
         
         MDKPthreadDispatch {
             autoreleasepool {
+                /* fork 1.26.0: Debug for Run, Export's own configuration for the .ipa (Settings › Toolchain › Speed) */
+                ForkBuildConfig.begin(buildType == .export ? ForkBuildConfig.forExport : ForkBuildConfig.forRun)
+                defer { ForkBuildConfig.end() }
                 NXBootstrap.shared().waitTillDone()
                 /* fork: @State as SwiftUI's property wrapper, also after the SDK was unpacked again */
                 NXBuilder.forkSetupLock.lock()
@@ -1981,6 +1988,8 @@ enum ForkCompileOnSave {
         running = true
         MDKPthreadDispatch {
             autoreleasepool {
+                ForkBuildConfig.begin(ForkBuildConfig.forRun)
+                defer { ForkBuildConfig.end() }
                 NXBootstrap.shared().waitTillDone()
                 let lock = ForkProjectBuildLock.lock(for: project)
                 /* a Run or Export already has it: nothing to do */
@@ -2028,6 +2037,8 @@ enum ForkCompileCheck {
         await withCheckedContinuation { (cont: CheckedContinuation<Outcome, Never>) in
             MDKPthreadDispatch {
                 autoreleasepool {
+                    ForkBuildConfig.begin(ForkBuildConfig.forRun)
+                    defer { ForkBuildConfig.end() }
                     NXBootstrap.shared().waitTillDone()
                     let lock = ForkProjectBuildLock.lock(for: project)
                     guard lock.try() else {

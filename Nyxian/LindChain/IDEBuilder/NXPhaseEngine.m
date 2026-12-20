@@ -21,8 +21,10 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.0.0
+ Fork doctoralvarez/Nyxian — version 1.1.0
  Changelog:
+  - 1.1.0 (2026-12-20 04:20 America/Mazatlan): C, Objective-C and linker flags of the build's Debug /
+    Release configuration (ForkBuildSpeed configClangFlags / configLinkerFlags).
   - 1.0.0 (2026-11-15): the Swift driver gets ForkBuildSpeed's flags (one
     pass, -wmo, and -num-threads) when Settings › Toolchain › Speed and the
     memory allow it.
@@ -82,12 +84,18 @@
         [driverFlags addObjectsFromArray:[ForkBuildSpeed extraSwiftFlagsWithSwiftFileCount:(NSInteger)swiftFiles.count]];
         [driverFlags addObject:@"-module-name"];
         [driverFlags addObject:NXMakeContentCodeFriendly(project.projectConfig.displayName)];
-        return [self engineWithSwiftFlags:driverFlags withOtherClangFlags:project.projectConfig.compilerFlags withOtherLinkerFlags:project.projectConfig.linkerFlags];
+        /* fork 2.6.0 (Debug / Release, like Xcode): their C, Objective-C and linker flags */
+        NSArray<NSString*> *clangFlags = [(project.projectConfig.compilerFlags ?: @[]) arrayByAddingObjectsFromArray:[ForkBuildSpeed configClangFlags]];
+        NSArray<NSString*> *linkerFlags = [(project.projectConfig.linkerFlags ?: @[]) arrayByAddingObjectsFromArray:[ForkBuildSpeed configLinkerFlags]];
+        return [self engineWithSwiftFlags:driverFlags withOtherClangFlags:clangFlags withOtherLinkerFlags:linkerFlags];
     }
     else
     {
         [driverFlags addObjectsFromArray:project.projectConfig.compilerFlags];
-        return [self engineWithClangFlags:driverFlags withOtherLinkerFlags:project.projectConfig.linkerFlags];
+        /* fork 2.6.0 (Debug / Release, like Xcode) */
+        [driverFlags addObjectsFromArray:[ForkBuildSpeed configClangFlags]];
+        NSArray<NSString*> *linkerFlags = [(project.projectConfig.linkerFlags ?: @[]) arrayByAddingObjectsFromArray:[ForkBuildSpeed configLinkerFlags]];
+        return [self engineWithClangFlags:driverFlags withOtherLinkerFlags:linkerFlags];
     }
 }
 
