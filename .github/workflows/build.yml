@@ -516,11 +516,19 @@ jobs:
         run: |
           [ -n "$GH_TOKEN" ] || { echo "no SDK_REPO_TOKEN: no IPA with a certificate"; exit 0; }
           work=$(mktemp -d)
-          gh api "repos/$BACKUP_REPO/contents/signing/nyxian-signing.p12" -H "Accept: application/vnd.github.raw" > "$work/signing.p12" \
-            || { echo "no signing/nyxian-signing.p12 on $BACKUP_REPO"; exit 0; }
+          # GitHub sometimes answers 502/504 for a moment: up to 4 tries (2026-12-20: 2.19.0 lost its -cert.ipa so)
+          got=""
+          for try in 1 2 3 4; do
+            if gh api "repos/$BACKUP_REPO/contents/signing/nyxian-signing.p12" -H "Accept: application/vnd.github.raw" > "$work/signing.p12"; then got=1; break; fi
+            echo "try $try: GitHub did not give the certificate, again in $((try * 10)) s"; sleep $((try * 10))
+          done
+          [ -n "$got" ] || { echo "no signing/nyxian-signing.p12 on $BACKUP_REPO"; exit 0; }
           [ -s "$work/signing.p12" ] || exit 0
           if [ -z "$P12_PASSWORD" ]; then
-            P12_PASSWORD=$(gh api "repos/$BACKUP_REPO/contents/signing/nyxian-signing.password" -H "Accept: application/vnd.github.raw" 2>/dev/null || true)
+            for try in 1 2 3 4; do
+              P12_PASSWORD=$(gh api "repos/$BACKUP_REPO/contents/signing/nyxian-signing.password" -H "Accept: application/vnd.github.raw" 2>/dev/null) && break
+              P12_PASSWORD=""; sleep $((try * 10))
+            done
           fi
           mkdir -p "$work/x"
           unzip -q Nyxian.ipa -d "$work/x"
