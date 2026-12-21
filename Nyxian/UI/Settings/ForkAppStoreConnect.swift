@@ -21,8 +21,13 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.13.0
+ Fork doctoralvarez/Nyxian — version 1.14.0
  Changelog:
+  - 1.14.0 (2026-12-20 17:40 America/Mazatlan): Subir a Connect goes straight through Preflight → Xcode on
+    Mac → App Store Connect for the chosen app, with no Preflight window (what
+    it found is listed in Last Upload); only an app that does not compile in
+    Nyxian stops at the window. The window stays scrolled to its bottom (Last
+    Upload, Refresh State, Cancel This Upload) on every change until you scroll.
   - 1.13.0 (2026-12-20 17:10 America/Mazatlan): version and build by themselves. Before Xcode → App Store
     Connect (Subir a Connect too) ForkBuildNumbers.prepare moves the build past
     what App Store Connect and earlier uploads have (and the version when Apple
@@ -1065,6 +1070,7 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
         super.viewDidAppear(animated)
         guard let project = uploadOnAppear else { return }
         uploadOnAppear = nil
+        pinnedToBottom = true
         let path = (project.url as URL).standardizedFileURL.path
         guard let app = ForkXcodeOnMac.apps().first(where: { ($0.url as URL).standardizedFileURL.path == path }) else {
             alert("Subir a Connect", "\(project.projectConfig.displayName ?? "This project") is not an app Xcode on Mac can upload (an extension goes inside its app: upload the app).")
@@ -1345,20 +1351,29 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
 
     // MARK: status
 
+    /* 1.14.0: opened by Subir a Connect: the window stays at its bottom (Last Upload, Refresh State,
+       Cancel This Upload) on every change, until you scroll it yourself */
+    private var pinnedToBottom = false
+
     private func setStatus(_ text: String, messages: [String]? = nil, follow: Bool = false) {
         status = text
         if let messages { statusMessages = messages }
         tableView.reloadData()
-        if follow { scrollToStatus() }
+        if follow || pinnedToBottom { scrollToStatus() }
     }
 
-    /// Last Upload, at the bottom: what Xcode on Mac is doing right now
+    /// Last Upload, at the bottom: what Xcode on Mac is doing right now (its buttons included)
     private func scrollToStatus() {
         DispatchQueue.main.async {
-            let rows = self.tableView.numberOfRows(inSection: self.sStatus)
-            guard rows > 0 else { return }
-            self.tableView.scrollToRow(at: IndexPath(row: rows - 1, section: self.sStatus), at: .bottom, animated: true)
+            self.tableView.layoutIfNeeded()
+            let bottom = self.tableView.contentSize.height + self.tableView.adjustedContentInset.bottom - self.tableView.bounds.height
+            let top = -self.tableView.adjustedContentInset.top
+            self.tableView.setContentOffset(CGPoint(x: 0, y: max(top, bottom)), animated: true)
         }
+    }
+
+    override func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        pinnedToBottom = false
     }
 
     private func alert(_ title: String, _ message: String) {
@@ -1624,10 +1639,15 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
             }
             let findings = await ForkPreflight.check(project: app, forXcode: true)
             let errors = findings.filter { $0.level == .error }.count
-            self.setStatus("Preflight of \(name): \(errors) error(s).", messages: numberNotes)
-            /* 1.12.0: Subir a Connect: no errors, no window: straight to Xcode on Mac */
-            if straightWhenClean, errors == 0, let mode {
-                self.sendToXcode(app, mode: mode, notes: numberNotes)
+            self.setStatus("Preflight of \(name): \(errors) error(s).", messages: numberNotes, follow: straightWhenClean)
+            /* 1.14.0: Subir a Connect goes straight on (Preflight → Xcode → App Store Connect); what Preflight
+               found is listed in Last Upload. Only an app that does not compile stops here: the Mac would fail too. */
+            let noCompile = findings.contains { $0.level == .error && $0.title.hasSuffix("does not compile in Nyxian") }
+            if straightWhenClean, !noCompile, let mode {
+                let found = findings.filter { $0.level == .error || $0.level == .warning }.map {
+                    ($0.level == .error ? "⚠️ " : "• ") + ($0.code.map { "\($0) · " } ?? "") + $0.title
+                }
+                self.sendToXcode(app, mode: mode, notes: numberNotes + (found.isEmpty ? ["✓ Preflight: no errors."] : ["Preflight found (sent anyway):"] + found))
                 return
             }
             var action: (title: String, run: () -> Void)?

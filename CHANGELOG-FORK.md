@@ -5,6 +5,16 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.22.1 — 2026-12-20 17:40 (America/Mazatlan)
+
+- **Subir a Connect** goes straight through Preflight → Xcode on Mac → App
+  Store Connect for the chosen project; Preflight's findings are listed in
+  Last Upload instead of a window (only an app that does not compile in
+  Nyxian stops there).
+- The App Store Connect window opened by Subir a Connect stays scrolled to
+  its bottom (Last Upload, Refresh State, Cancel This Upload) on every change,
+  until you scroll it yourself.
+
 ## 2.22.0 — 2026-12-20 17:10 (America/Mazatlan)
 
 - **Version and build by themselves** for Xcode → App Store Connect (and Subir
