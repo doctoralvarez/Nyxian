@@ -21,8 +21,12 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.14.0
+ Fork doctoralvarez/Nyxian — version 1.15.0
  Changelog:
+  - 1.15.0 (2026-12-20 18:15 America/Mazatlan): one upload per app at a time. Subir a Connect (or the Xcode
+    button) while that app is already being checked or sent no longer starts a second App Store (Xcode) run
+    (two taps sent two runs 10 s apart, each with its own request): it asks Show Its Progress / Cancel It and
+    Send Again / Close. Needs proper testing.
   - 1.14.0 (2026-12-20 17:40 America/Mazatlan): Subir a Connect goes straight through Preflight → Xcode on
     Mac → App Store Connect for the chosen app, with no Preflight window (what
     it found is listed in Last Upload); only an app that does not compile in
@@ -1629,6 +1633,21 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
 
     private func preflightProject(_ app: NXProject, then mode: ForkXcodeOnMac.Mode?, straightWhenClean: Bool = false) {
         let name = app.projectConfig.displayName ?? (app.url as URL).lastPathComponent
+        /* 1.15.0: one upload per app at a time */
+        let bundleID = app.projectConfig.bundleid ?? ""
+        var token: UUID? = nil
+        if mode == .upload && !bundleID.isEmpty {
+            if uploadRunning(bundleID) {
+                askAboutRunningUpload(app, then: .upload, straightWhenClean: straightWhenClean)
+                return
+            }
+            let t = UUID()
+            Self.inFlight[bundleID] = t
+            token = t
+        }
+        let held: UUID? = token
+        /* frees the app when this check ends (sendToXcode takes it over when it sends) */
+        let release: () -> Void = { if let held, Self.inFlight[bundleID] == held { Self.inFlight[bundleID] = nil } }
         setStatus("Preflight of \(name): compiling it in Nyxian, then checking…", messages: [], follow: straightWhenClean)
         Task { @MainActor in
             /* 1.13.0: an upload first moves the version / build past what Apple and earlier uploads used */
@@ -1647,12 +1666,21 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
                 let found = findings.filter { $0.level == .error || $0.level == .warning }.map {
                     ($0.level == .error ? "⚠️ " : "• ") + ($0.code.map { "\($0) · " } ?? "") + $0.title
                 }
+                release()
                 self.sendToXcode(app, mode: mode, notes: numberNotes + (found.isEmpty ? ["✓ Preflight: no errors."] : ["Preflight found (sent anyway):"] + found))
                 return
             }
+            release()
             var action: (title: String, run: () -> Void)?
             if let mode {
-                action = (mode == .upload ? "Xcode → App Store Connect" : "Xcode Check (no upload)", { self.sendToXcode(app, mode: mode, notes: numberNotes) })
+                action = (mode == .upload ? "Xcode → App Store Connect" : "Xcode Check (no upload)", {
+                    /* 1.15.0: the button of the Preflight window, too */
+                    if mode == .upload && self.uploadRunning(bundleID) {
+                        self.askAboutRunningUpload(app, then: .upload, straightWhenClean: false)
+                        return
+                    }
+                    self.sendToXcode(app, mode: mode, notes: numberNotes)
+                })
             }
             self.showPreflight(title: "Preflight · \(name)",
                                note: "The app and the widgets its Export embeds, as Xcode on the Mac will get them. Tap a finding with ⓘ to fix it in the project.",
@@ -1665,11 +1693,63 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
     /* 1.13.0: one automatic new try per app when Apple refuses the numbers */
     private var retryNumbers: Set<String> = []
 
+    /* 1.15.0: apps being checked or sent right now (shared by every App Store Connect window) */
+    nonisolated(unsafe) private static var inFlight: [String: UUID] = [:]
+
+    /// 1.15.0: an upload of this app already running here, or sent and not answered yet (75 min)
+    private func uploadRunning(_ bundleID: String) -> Bool {
+        if bundleID.isEmpty { return false }
+        if Self.inFlight[bundleID] != nil { return true }
+        if let job = ForkXcodeOnMac.pending, job.bundleID == bundleID, job.mode == ForkXcodeOnMac.Mode.upload.rawValue,
+           Date().timeIntervalSince(job.started) < 75 * 60 { return true }
+        return false
+    }
+
+    /// 1.15.0: instead of a second run: follow the first one, or cancel it and send again
+    private func askAboutRunningUpload(_ app: NXProject, then mode: ForkXcodeOnMac.Mode, straightWhenClean: Bool) {
+        let name = app.projectConfig.displayName ?? (app.url as URL).lastPathComponent
+        let bundleID = app.projectConfig.bundleid ?? ""
+        let job: ForkXcodeOnMac.Pending? = ForkXcodeOnMac.pending.flatMap { $0.bundleID == bundleID ? $0 : nil }
+        var since = ""
+        if let job {
+            let f = DateFormatter()
+            f.dateFormat = "HH:mm"
+            since = " (sent at \(f.string(from: job.started)), \(job.version) build \(job.build))"
+        }
+        let a = UIAlertController(title: "\(name) is already being uploaded",
+                                  message: "An upload of this app is running\(since). Sending again would start a second run on GitHub.",
+                                  preferredStyle: .alert)
+        if let job {
+            a.addAction(UIAlertAction(title: "Show Its Progress", style: .default) { _ in
+                self.pinnedToBottom = true
+                self.resumeXcode(job)
+            })
+            a.addAction(UIAlertAction(title: "Cancel It and Send Again", style: .destructive) { _ in
+                self.pollTask?.cancel()
+                self.setStatus("\(job.name): cancelling the running upload…", messages: [], follow: true)
+                Task { @MainActor in
+                    let said = await ForkXcodeOnMac.cancel(job)
+                    Self.inFlight[bundleID] = nil
+                    self.busy = false
+                    self.setStatus("\(job.name): cancelled. \(said) Sending again…", messages: [], follow: true)
+                    self.preflightProject(app, then: mode, straightWhenClean: straightWhenClean)
+                }
+            })
+        }
+        a.addAction(UIAlertAction(title: "Close", style: .cancel))
+        present(a, animated: true)
+    }
+
     private func sendToXcode(_ app: NXProject, mode: ForkXcodeOnMac.Mode, notes: [String] = [], autoRetry: Bool = true) {
         let fresh = NXProject(url: app.url) ?? app
         let name = fresh.projectConfig.displayName ?? (fresh.url as URL).lastPathComponent
         let (version, build) = ForkPreflight.versions(fresh)
         if autoRetry { retryNumbers.insert(fresh.projectConfig.bundleid ?? "") } else { retryNumbers.remove(fresh.projectConfig.bundleid ?? "") }
+        /* 1.15.0: this app counts as being sent until its answer is read */
+        let sending = fresh.projectConfig.bundleid ?? ""
+        let token = UUID()
+        if mode == .upload && !sending.isEmpty { Self.inFlight[sending] = token }
+        let release: () -> Void = { if Self.inFlight[sending] == token { Self.inFlight[sending] = nil } }
         busy = true
         pollTask?.cancel()
         setStatus("\(name) \(version) (\(build)): starting…", messages: notes, follow: true)
@@ -1678,9 +1758,11 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
                 let result = try await ForkXcodeOnMac.send(fresh, mode: mode) { text in
                     Task { @MainActor in self.setStatus("\(name): \(text)", follow: true) }
                 }
+                release()
                 await self.finishXcode(result, name: name, version: version, build: build,
                                        bundleID: fresh.projectConfig.bundleid ?? "", mode: mode)
             } catch {
+                release()
                 self.busy = false
                 self.setStatus("\(name): \(error.localizedDescription)", messages: [])
                 self.saveXcodeStatus(bundleID: fresh.projectConfig.bundleid ?? "", version: version, build: build, mode: mode, waitingForApple: false)

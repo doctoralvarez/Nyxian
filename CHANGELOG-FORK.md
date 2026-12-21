@@ -5,6 +5,18 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.22.2 — 2026-12-20 18:15 (America/Mazatlan)
+
+- **One upload per app at a time** (ForkAppStoreConnect 1.15.0): Subir a
+  Connect, or the Xcode button, while that app is already being checked or
+  sent no longer starts a second App Store (Xcode) run on GitHub (two taps
+  sent two runs 10 s apart). It asks: Show Its Progress / Cancel It and Send
+  Again / Close.
+- App Store (Xcode) workflows: wait for GitHub's Xcode 27 Mac instead of
+  moving to macos-latest (Xcode 26.6), and stop early with a clear message
+  when the Mac's Xcode is older than the app's iOS target.
+
+
 ## 2.22.1 — 2026-12-20 17:40 (America/Mazatlan)
 
 - **Subir a Connect** goes straight through Preflight → Xcode on Mac → App
