@@ -1,6 +1,8 @@
 /*
- Fork doctoralvarez/Nyxian — version 1.1.0
+ Fork doctoralvarez/Nyxian — version 1.1.1
  Changelog:
+  - 1.1.1 (2026-12-20): a camera that iOS refuses to set up is an error for the
+    app, it does not close Nyxian.
   - 1.1.0 (2026-12-20): the lens the app asks for, photos, codes, zoom, focus,
     exposure and torch.
   - 1.0.0 (2026-12-20): the camera for the apps that run inside Nyxian
@@ -137,7 +139,15 @@ static const CFTimeInterval kForkCamIdle = 5.0;
             }
             [self stopSession];
             [self setClient:client];
-            NSString *error = [self startSessionAt:position lens:lens preset:preset format:format angle:angle codes:codes];
+            NSString *error = nil;
+            @try
+            {
+                error = [self startSessionAt:position lens:lens preset:preset format:format angle:angle codes:codes];
+            }
+            @catch(NSException *exception)
+            {
+                error = [NSString stringWithFormat:@"Nyxian: camera: %@", exception.reason];
+            }
             if(error != nil)
             {
                 NSLog(@"ForkCam: %@", error);

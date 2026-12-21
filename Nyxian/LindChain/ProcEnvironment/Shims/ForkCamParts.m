@@ -1,6 +1,8 @@
 /*
- Fork doctoralvarez/Nyxian — version 1.0.0
+ Fork doctoralvarez/Nyxian — version 1.0.1
  Changelog:
+  - 1.0.1 (2026-12-20): AVFoundation gets the camera's real lock when it asks
+    for it: an app that changed cameras closed.
   - 1.0.0 (2026-12-20): AVFoundation has no way to make an AVCapturePhoto or a
     code object, so these are subclasses that answer everything themselves.
     They skip init, and their dealloc skips AVFoundation's, whose private part
@@ -12,6 +14,7 @@
 #import <ImageIO/ImageIO.h>
 #import <objc/runtime.h>
 #import <dlfcn.h>
+#import <string.h>
 #import <LindChain/ProcEnvironment/Shims/ForkCamParts.h>
 #import <LindChain/ProcEnvironment/Shims/ForkMicGuest.h>
 #import <LindChain/ProcEnvironment/Shims/proxy.h>
@@ -360,25 +363,45 @@ static void hook_rampZoom(AVCaptureDevice *self, SEL _cmd, CGFloat factor, float
     [self didChangeValueForKey:@"videoZoomFactor"];
 }
 
-/* Nyxian has the camera now: the lock in this process may be refused and does not matter */
+/* Nyxian has the camera now, so the lock may be refused in this process; the
+   app is told YES all the same, what it sets goes to Nyxian. AVFoundation also
+   locks the camera for itself (when the app changes cameras): it needs the real
+   lock and the real answer, or it throws "without lockForConfiguration". */
 static const char kForkLockKey;
+
+static BOOL ForkCalledBySystem(void *address)
+{
+    Dl_info info;
+    if(dladdr(address, &info) == 0 || info.dli_fname == NULL)
+    {
+        return NO;
+    }
+    return strncmp(info.dli_fname, "/System/", 8) == 0 || strncmp(info.dli_fname, "/usr/lib/", 9) == 0;
+}
 
 static BOOL hook_lock(AVCaptureDevice *self, SEL _cmd, NSError **error)
 {
-    if(!ForkCamIsOn())
+    void *caller = __builtin_return_address(0);
+    if(!ForkCamIsOn() || ForkCalledBySystem(caller))
     {
         return orig_lock(self, _cmd, error);
     }
-    objc_setAssociatedObject(self, &kForkLockKey, @YES, OBJC_ASSOCIATION_RETAIN);
+    BOOL real = orig_lock(self, _cmd, NULL);
+    objc_setAssociatedObject(self, &kForkLockKey, @(real), OBJC_ASSOCIATION_RETAIN);
     return YES;
 }
 
 static void hook_unlock(AVCaptureDevice *self, SEL _cmd)
 {
-    if(objc_getAssociatedObject(self, &kForkLockKey) != nil)
+    void *caller = __builtin_return_address(0);
+    NSNumber *mine = ForkCalledBySystem(caller) ? nil : objc_getAssociatedObject(self, &kForkLockKey);
+    if(mine != nil)
     {
         objc_setAssociatedObject(self, &kForkLockKey, nil, OBJC_ASSOCIATION_RETAIN);
-        return;
+        if(!mine.boolValue)
+        {
+            return;
+        }
     }
     orig_unlock(self, _cmd);
 }

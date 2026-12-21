@@ -5,6 +5,13 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.26.1 — 2026-12-20 23:04 (America/Mazatlan)
+
+- **Changing cameras inside Nyxian closed the app** (ForkCamParts 1.0.1):
+  AVFoundation sets up the new camera by itself and needs its real lock, which
+  Nyxian was answering for it. A camera that cannot be set up is now an error
+  for the app (ForkCamHost 1.1.1).
+
 ## 2.26.0 — 2026-12-20 21:42 (America/Mazatlan)
 
 - **The rest of the camera inside Nyxian** (ForkCamHost 1.1.0, ForkCamGuest
