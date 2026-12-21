@@ -5,6 +5,17 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.26.2 — 2026-12-21 08:35 (America/Mazatlan)
+
+- **Subir a Connect**: the App Store Connect window now scrolls all the way
+  down (Refresh State and Cancel This Upload in view).
+- While an upload is still in **Preflight**: Refresh State shows what it is
+  doing (it said "Cancelled"), and Cancel This Upload stops it before anything
+  reaches GitHub.
+- "…is already being uploaded" now offers **Show Its Progress** and **Cancel
+  Current Job and Start a New One**, also while it is in Preflight (before, only
+  Close). A cancelled or replaced Preflight never sends anything.
+
 ## 2.26.1 — 2026-12-20 23:04 (America/Mazatlan)
 
 - **Changing cameras inside Nyxian closed the app** (ForkCamParts 1.0.1):

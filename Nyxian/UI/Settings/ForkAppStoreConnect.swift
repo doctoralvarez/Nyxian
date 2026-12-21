@@ -21,8 +21,14 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.15.0
+ Fork doctoralvarez/Nyxian — version 1.16.0
  Changelog:
+  - 1.16.0 (2026-12-21 08:35 America/Mazatlan): Subir a Connect: the window now reaches its very bottom
+    (scrolls again once the rows have their real heights). While the upload is
+    still in Preflight, Refresh State shows what it is doing (it said
+    "Cancelled"), Cancel This Upload stops it, and "already being uploaded"
+    offers Show Its Progress / Cancel Current Job and Start a New One (only
+    Close before). A cancelled or replaced Preflight never sends anything.
   - 1.15.0 (2026-12-20 18:15 America/Mazatlan): one upload per app at a time. Subir a Connect (or the Xcode
     button) while that app is already being checked or sent no longer starts a second App Store (Xcode) run
     (two taps sent two runs 10 s apart, each with its own request): it asks Show Its Progress / Cancel It and
@@ -1133,7 +1139,15 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
     }
 
     /// 1.7.0: one row (Cancel This Upload) while an upload sent to Xcode is on its way
-    private var cancelRows: Int { ForkXcodeOnMac.pending != nil ? 1 : 0 }
+    /* 1.16.0: also while an upload is still in Preflight (before it reaches GitHub) */
+    private var cancelRows: Int { (ForkXcodeOnMac.pending != nil || Self.preflighting != nil) ? 1 : 0 }
+
+    /// 1.16.0: the upload in Preflight right now (bundle ID, what it is doing), shared by every window
+    private static var preflighting: (bundleID: String, name: String, stage: String)? {
+        guard let p = stage, inFlight[p.bundleID] == p.token else { return nil }
+        return (p.bundleID, p.name, p.text)
+    }
+    nonisolated(unsafe) private static var stage: (bundleID: String, token: UUID, name: String, text: String)?
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         switch section {
@@ -1318,6 +1332,18 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
             preflightOnly = row == 1
             if !busy { pick(.ipa) }
         default:
+            /* 1.16.0: an upload still in Preflight: Refresh State shows where it is, Cancel stops it */
+            if let p = Self.preflighting, ForkXcodeOnMac.pending?.bundleID != p.bundleID {
+                if row == 1 {
+                    setStatus("\(p.stage) (working…)", follow: true)
+                } else if row == 2, cancelRows == 1 {
+                    Self.inFlight[p.bundleID] = nil
+                    Self.stage = nil
+                    busy = false
+                    setStatus("\(p.name): upload cancelled during Preflight (nothing was sent to GitHub).", messages: [], follow: true)
+                }
+                return
+            }
             if row == 2, cancelRows == 1, let job = ForkXcodeOnMac.pending {
                 confirmCancel(job)
                 return
@@ -1368,16 +1394,28 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
 
     /// Last Upload, at the bottom: what Xcode on Mac is doing right now (its buttons included)
     private func scrollToStatus() {
-        DispatchQueue.main.async {
-            self.tableView.layoutIfNeeded()
-            let bottom = self.tableView.contentSize.height + self.tableView.adjustedContentInset.bottom - self.tableView.bounds.height
-            let top = -self.tableView.adjustedContentInset.top
-            self.tableView.setContentOffset(CGPoint(x: 0, y: max(top, bottom)), animated: true)
+        /* 1.16.0: again after the rows got their real heights (the first pass stopped short of Refresh State) */
+        for delay in [0.0, 0.35, 0.9] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                guard delay == 0 || self.pinnedToBottom || self.followPending else { return }
+                self.tableView.layoutIfNeeded()
+                let last = self.tableView.numberOfSections - 1
+                let rows = last >= 0 ? self.tableView.numberOfRows(inSection: last) : 0
+                if rows > 0 { self.tableView.scrollToRow(at: IndexPath(row: rows - 1, section: last), at: .bottom, animated: false) }
+                self.tableView.layoutIfNeeded()
+                let bottom = self.tableView.contentSize.height + self.tableView.adjustedContentInset.bottom - self.tableView.bounds.height
+                let top = -self.tableView.adjustedContentInset.top
+                self.tableView.setContentOffset(CGPoint(x: 0, y: max(top, bottom)), animated: delay > 0)
+            }
         }
+        followPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { self.followPending = false }
     }
+    private var followPending = false
 
     override func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         pinnedToBottom = false
+        followPending = false
     }
 
     private func alert(_ title: String, _ message: String) {
@@ -1647,16 +1685,27 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
         }
         let held: UUID? = token
         /* frees the app when this check ends (sendToXcode takes it over when it sends) */
-        let release: () -> Void = { if let held, Self.inFlight[bundleID] == held { Self.inFlight[bundleID] = nil } }
-        setStatus("Preflight of \(name): compiling it in Nyxian, then checking…", messages: [], follow: straightWhenClean)
+        let release: () -> Void = {
+            if let held, Self.inFlight[bundleID] == held { Self.inFlight[bundleID] = nil }
+            if let held, Self.stage?.token == held { Self.stage = nil }
+        }
+        /* 1.16.0: still this upload? (Cancel, or Cancel It and Start Again, replaced it) */
+        let current: () -> Bool = { held == nil || Self.inFlight[bundleID] == held }
+        let say: (String, [String]?) -> Void = { text, messages in
+            if let held { Self.stage = (bundleID, held, name, text) }
+            self.setStatus(text, messages: messages, follow: straightWhenClean)
+        }
+        say("Preflight of \(name): fixing version / build, compiling it in Nyxian, then checking…", [])
         Task { @MainActor in
             /* 1.13.0: an upload first moves the version / build past what Apple and earlier uploads used */
             var numberNotes: [String] = []
             if mode == .upload {
                 numberNotes = await ForkBuildNumbers.prepare(app)
-                if !numberNotes.isEmpty { self.setStatus("Preflight of \(name): numbers fixed, checking…", messages: numberNotes, follow: straightWhenClean) }
+                guard current() else { return }
+                say("Preflight of \(name): compiling it in Nyxian, then checking…", numberNotes)
             }
             let findings = await ForkPreflight.check(project: app, forXcode: true)
+            guard current() else { return }
             let errors = findings.filter { $0.level == .error }.count
             self.setStatus("Preflight of \(name): \(errors) error(s).", messages: numberNotes, follow: straightWhenClean)
             /* 1.14.0: Subir a Connect goes straight on (Preflight → Xcode → App Store Connect); what Preflight
@@ -1724,7 +1773,7 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
                 self.pinnedToBottom = true
                 self.resumeXcode(job)
             })
-            a.addAction(UIAlertAction(title: "Cancel It and Send Again", style: .destructive) { _ in
+            a.addAction(UIAlertAction(title: "Cancel Current Job and Start a New One", style: .destructive) { _ in
                 self.pollTask?.cancel()
                 self.setStatus("\(job.name): cancelling the running upload…", messages: [], follow: true)
                 Task { @MainActor in
@@ -1734,6 +1783,21 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
                     self.setStatus("\(job.name): cancelled. \(said) Sending again…", messages: [], follow: true)
                     self.preflightProject(app, then: mode, straightWhenClean: straightWhenClean)
                 }
+            })
+        }
+        /* 1.16.0: still in Preflight here (nothing on GitHub yet): see it, or stop it and start again */
+        if job == nil {
+            a.message = "It is still in Preflight here (nothing sent to GitHub yet)\(Self.preflighting.map { ": " + $0.stage } ?? "")."
+            a.addAction(UIAlertAction(title: "Show Its Progress", style: .default) { _ in
+                self.pinnedToBottom = true
+                if let p = Self.preflighting { self.setStatus("\(p.stage) (working…)", follow: true) }
+            })
+            a.addAction(UIAlertAction(title: "Cancel Current Job and Start a New One", style: .destructive) { _ in
+                Self.inFlight[bundleID] = nil
+                Self.stage = nil
+                self.busy = false
+                self.pinnedToBottom = true
+                self.preflightProject(app, then: mode, straightWhenClean: straightWhenClean)
             })
         }
         a.addAction(UIAlertAction(title: "Close", style: .cancel))
