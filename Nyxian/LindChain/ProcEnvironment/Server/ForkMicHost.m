@@ -1,6 +1,9 @@
 /*
- Fork doctoralvarez/Nyxian — version 1.0.0
+ Fork doctoralvarez/Nyxian — version 1.1.0
  Changelog:
+  - 1.1.0 (2026-12-20): records from the AirPods (any Bluetooth microphone) when
+    they are connected, with their high quality recording on iOS 26 or later,
+    and moves to them if they connect while an app records.
   - 1.0.0 (2026-12-20): records for the apps that run inside Nyxian
     (see ForkMicHost.h).
 */
@@ -67,6 +70,7 @@ static const CFTimeInterval kForkMicIdle = 8.0;
         
         NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
         [center addObserver:self selector:@selector(configurationChanged:) name:AVAudioEngineConfigurationChangeNotification object:nil];
+        [center addObserver:self selector:@selector(routeChanged:) name:AVAudioSessionRouteChangeNotification object:nil];
         [center addObserver:self selector:@selector(interrupted:) name:AVAudioSessionInterruptionNotification object:nil];
     }
     return self;
@@ -130,8 +134,18 @@ static const CFTimeInterval kForkMicIdle = 8.0;
     }
     
     /* first mixing, so the app's own audio session is not interrupted */
+    const AVAudioSessionCategoryOptions common = AVAudioSessionCategoryOptionDefaultToSpeaker
+        | (AVAudioSessionCategoryOptions)0x4 /* AllowBluetoothHFP: AirPods as the microphone */
+        | AVAudioSessionCategoryOptionAllowBluetoothA2DP;
+    AVAudioSessionCategoryOptions best = common;
+    if(@available(iOS 26.0, *))
+    {
+        best |= AVAudioSessionCategoryOptionBluetoothHighQualityRecording;
+    }
     const AVAudioSessionCategoryOptions tries[] = {
-        AVAudioSessionCategoryOptionMixWithOthers | AVAudioSessionCategoryOptionDefaultToSpeaker,
+        best | AVAudioSessionCategoryOptionMixWithOthers,
+        common | AVAudioSessionCategoryOptionMixWithOthers,
+        common,
         AVAudioSessionCategoryOptionDefaultToSpeaker,
     };
     NSString *problem = nil;
@@ -161,6 +175,16 @@ static const CFTimeInterval kForkMicIdle = 8.0;
     {
         return [NSString stringWithFormat:@"Nyxian: audio session: %@", error.localizedDescription];
     }
+    
+    for(AVAudioSessionPortDescription *port in session.availableInputs)
+    {
+        if([port.portType isEqualToString:AVAudioSessionPortBluetoothHFP] || [port.portType isEqualToString:AVAudioSessionPortBluetoothLE])
+        {
+            [session setPreferredInput:port error:nil];
+            break;
+        }
+    }
+    NSLog(@"ForkMic: microphone: %@", session.currentRoute.inputs.firstObject.portName);
     
     AVAudioEngine *engine = [[AVAudioEngine alloc] init];
     AVAudioInputNode *input = engine.inputNode;
@@ -236,6 +260,7 @@ static const CFTimeInterval kForkMicIdle = 8.0;
         return;
     }
     AVAudioSession *session = AVAudioSession.sharedInstance;
+    [session setPreferredInput:nil error:nil];
     [session setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:nil];
     [session setCategory:_previousCategory mode:_previousMode options:_previousOptions error:nil];
     /* NXVolumeButtonMonitor keeps an ambient session active while it watches the volume buttons */
@@ -326,7 +351,23 @@ static const CFTimeInterval kForkMicIdle = 8.0;
 /// Headphones plugged in or out: the engine stopped by itself
 - (void)configurationChanged:(NSNotification *)notification
 {
-    id changed = notification.object;
+    [self restartEngine:notification.object];
+}
+
+/// The AirPods connected while an app records
+- (void)routeChanged:(NSNotification *)notification
+{
+    NSNumber *reason = notification.userInfo[AVAudioSessionRouteChangeReasonKey];
+    if(reason.unsignedIntegerValue == AVAudioSessionRouteChangeReasonNewDeviceAvailable)
+    {
+        dispatch_async(_queue, ^{
+            [self restartEngine:self->_engine];
+        });
+    }
+}
+
+- (void)restartEngine:(AVAudioEngine *)changed
+{
     dispatch_async(_queue, ^{
         if(self->_engine == nil || changed != self->_engine)
         {
@@ -336,7 +377,13 @@ static const CFTimeInterval kForkMicIdle = 8.0;
         NSString *error = [self startRecording];
         if(error != nil)
         {
-            [self endAll];
+            /* a Bluetooth route takes a moment to settle */
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), self->_queue, ^{
+                if(self->_engine == nil && [self currentClients].count > 0 && [self startRecording] != nil)
+                {
+                    [self endAll];
+                }
+            });
         }
     });
 }

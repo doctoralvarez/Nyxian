@@ -21,8 +21,9 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.2.0
+ Fork doctoralvarez/Nyxian — version 1.3.0
  Changelog:
+  - 1.3.0 (2026-12-20): the camera for the app (ForkCamHost).
   - 1.2.0 (2026-12-20): the microphone for the app (ForkMicHost).
   - 1.1.0 (2026-11-10): the refusal report goes to Python's home as ForkPython
     saved it (fork.python.home): inside LiveContainer NSHomeDirectory() differs.
@@ -36,6 +37,7 @@
 #import <mach/mach.h>
 #import <LindChain/ProcEnvironment/Server/ServerSession.h>
 #import <LindChain/ProcEnvironment/Server/ForkMicHost.h>
+#import <LindChain/ProcEnvironment/Server/ForkCamHost.h>
 #import <LindChain/ProcEnvironment/PEProcess.h>
 #import <Frameworks/LiveProcessLegacy/LindChain/Services/bootstrapd/LDEApplicationWorkspace.h>
 #import <LindChain/WindowServer/NXWindowServer.h>
@@ -78,6 +80,7 @@ static void PEForkWriteSpawnRefusal(ksurface_proc_t *proc, pid_t pid, NSString *
 @implementation ServerSession {
     pid_t _processIdentifier;
     ForkMicClient *_microphone;
+    ForkCamClient *_camera;
 }
 
 - (instancetype)initWithProcessidentifier:(pid_t)pid
@@ -85,6 +88,7 @@ static void PEForkWriteSpawnRefusal(ksurface_proc_t *proc, pid_t pid, NSString *
     self = [super init];
     _processIdentifier = pid;
     _microphone = [[ForkMicClient alloc] init];
+    _camera = [[ForkCamClient alloc] init];
     return self;
 }
 
@@ -227,6 +231,24 @@ static void PEForkWriteSpawnRefusal(ksurface_proc_t *proc, pid_t pid, NSString *
 - (void)forkMicStop
 {
     [_microphone stop];
+}
+
+/*
+ fork: the camera
+ */
+- (void)forkCamStartWithPosition:(NSInteger)position preset:(NSString *)preset format:(uint32_t)format angle:(double)angle withReply:(void (^)(NSString *error))reply
+{
+    [_camera startWithPosition:position preset:preset format:format angle:angle reply:reply];
+}
+
+- (void)forkCamReadWithReply:(void (^)(IOSurface *surface, int64_t value, int32_t timescale, BOOL running))reply
+{
+    [_camera readWithReply:reply];
+}
+
+- (void)forkCamStop
+{
+    [_camera stop];
 }
 
 @end

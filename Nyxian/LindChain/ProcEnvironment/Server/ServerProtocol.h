@@ -24,6 +24,7 @@
 #define PROCENVIRONMENT_SERVER_SERVERPROTOCOL_H
 
 #import <Foundation/Foundation.h>
+#import <IOSurface/IOSurfaceObjC.h>
 #import <LindChain/Private/UIKitPrivate.h>
 #import <LindChain/ProcEnvironment/PEProcessManager.h>
 #import <LindChain/ProcEnvironment/PEMachPort.h>
@@ -48,6 +49,13 @@
 - (void)forkMicStartWithReply:(void (^)(NSString *error, double sampleRate))reply;
 - (void)forkMicReadWithReply:(void (^)(NSData *samples, BOOL running))reply;
 - (void)forkMicStop;
+
+/*
+ fork 2.25.0: the camera (ForkCamHost / ForkCamGuest). A reply without a surface: no new frame yet
+ */
+- (void)forkCamStartWithPosition:(NSInteger)position preset:(NSString *)preset format:(uint32_t)format angle:(double)angle withReply:(void (^)(NSString *error))reply;
+- (void)forkCamReadWithReply:(void (^)(IOSurface *surface, int64_t value, int32_t timescale, BOOL running))reply;
+- (void)forkCamStop;
 
 @end
 

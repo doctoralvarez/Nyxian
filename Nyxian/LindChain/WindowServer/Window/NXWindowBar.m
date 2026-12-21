@@ -21,8 +21,10 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.1.0
+ Fork doctoralvarez/Nyxian — version 1.2.0
  Changelog:
+  - 1.2.0 (2026-12-20): a button at the right with iOS's own list of audio
+    devices, to connect the AirPods without leaving the app.
   - 1.1.0 (2026-11-18): iPad-only layout checks now ask NXForkIsPadLayout(),
       so iPhone Duo's large inner screen gets the iPad layout too.
   - 1.0.0 (2026-11-17): iPhone: the title bar is 32 pt high instead of 50
@@ -31,6 +33,7 @@
     maximize. Pulling the bar down still minimizes.
 */
 
+#import <AVKit/AVKit.h>
 #import <LindChain/WindowServer/Window/NXWindowBar.h>
 #import <LindChain/WindowServer/NXWindowServer.h>
 
@@ -252,6 +255,22 @@ static inline UIColor *RGBHex(uint32_t hex)
             [_titleLabel.leadingAnchor constraintGreaterThanOrEqualToAnchor:phoneStack.trailingAnchor constant:8.0],
         ]];
     }
+    
+    /* fork: AirPods, speakers... iOS shows its list and connects the one picked */
+    AVRoutePickerView *routePicker = [[AVRoutePickerView alloc] init];
+    routePicker.translatesAutoresizingMaskIntoConstraints = NO;
+    routePicker.prioritizesVideoDevices = NO;
+    routePicker.tintColor = UIColor.secondaryLabelColor;
+    routePicker.activeTintColor = UIColor.systemBlueColor;
+    routePicker.accessibilityLabel = @"Audio devices";
+    [self addSubview:routePicker];
+    [NSLayoutConstraint activateConstraints:@[
+        [routePicker.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-10.0],
+        [routePicker.centerYAnchor constraintEqualToAnchor:_titleLabel.centerYAnchor],
+        [routePicker.widthAnchor constraintEqualToConstant:28.0],
+        [routePicker.heightAnchor constraintEqualToConstant:28.0],
+        [_titleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:routePicker.leadingAnchor constant:-8.0],
+    ]];
     
     UIBlurEffect *barBlur = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThickMaterial];
     UIVisualEffectView *barBackground = [[UIVisualEffectView alloc] initWithEffect:barBlur];

@@ -1,11 +1,15 @@
 /*
- Fork doctoralvarez/Nyxian — version 1.0.0
+ Fork doctoralvarez/Nyxian — version 1.1.0
  Changelog:
+  - 1.1.0 (2026-12-20): Bluetooth (AirPods): an app that records in the
+    playAndRecord or record category also gets the Bluetooth options, so its
+    sound and its microphone go to the AirPods when they are connected. The
+    stream is shared with ForkCamGuest.
   - 1.0.0 (2026-12-20): the app's own call to iOS always goes first; only when
     iOS refuses is the sound asked from Nyxian. Covers AVAudioRecorder (any
-    format it can write) and AVAudioEngine with a tap on its input node. Not
-    covered: AudioQueue, audio units used directly, AVCaptureSession, and an
-    engine that sends the microphone on to other nodes.
+    format it can write) and AVAudioEngine with a tap on its input node. AVCaptureSession
+    is in ForkCamGuest. Not covered: AudioQueue, audio units used directly, and
+    an engine that sends the microphone on to other nodes.
 */
 
 #import <AVFoundation/AVFoundation.h>
@@ -21,21 +25,6 @@ static const char kForkRecorderKey;
 static const char kForkEngineKey;
 
 #pragma mark - The sound from Nyxian
-
-typedef void (^ForkMicConsumer)(const float *samples, NSUInteger count);
-
-/// One stream per process, shared by whoever records in it. Consumers run on its queue.
-@interface ForkMicStream : NSObject
-
-@property (nonatomic, readonly) double sampleRate;
-
-+ (instancetype)shared;
-/// nil: iOS refused and so did Nyxian (it is written to the app's console)
-- (NSUUID *)addConsumer:(ForkMicConsumer)consumer ended:(dispatch_block_t)ended;
-/// After it returns the consumer is not called again (unless it is the caller)
-- (void)removeConsumer:(NSUUID *)token;
-
-@end
 
 @implementation ForkMicStream {
     dispatch_queue_t _queue;
@@ -817,9 +806,71 @@ static void hook_removeTap(AVAudioNode *self, SEL _cmd, AVAudioNodeBus bus)
     }
 }
 
+#pragma mark - AVAudioSession (Bluetooth)
+
+static BOOL (*orig_category)(AVAudioSession *, SEL, AVAudioSessionCategory, NSError **);
+static BOOL (*orig_categoryOptions)(AVAudioSession *, SEL, AVAudioSessionCategory, AVAudioSessionCategoryOptions, NSError **);
+static BOOL (*orig_categoryMode)(AVAudioSession *, SEL, AVAudioSessionCategory, AVAudioSessionMode, AVAudioSessionCategoryOptions, NSError **);
+static BOOL (*orig_categoryPolicy)(AVAudioSession *, SEL, AVAudioSessionCategory, AVAudioSessionMode, AVAudioSessionRouteSharingPolicy, AVAudioSessionCategoryOptions, NSError **);
+
+/// Without these options iOS leaves the AirPods out while an app may record
+static AVAudioSessionCategoryOptions ForkBluetooth(AVAudioSessionCategory category)
+{
+    const AVAudioSessionCategoryOptions handsFree = (AVAudioSessionCategoryOptions)0x4; /* AllowBluetoothHFP */
+    if([category isEqualToString:AVAudioSessionCategoryPlayAndRecord])
+    {
+        return handsFree | AVAudioSessionCategoryOptionAllowBluetoothA2DP;
+    }
+    if([category isEqualToString:AVAudioSessionCategoryRecord])
+    {
+        return handsFree;
+    }
+    return 0;
+}
+
+static BOOL hook_category(AVAudioSession *self, SEL _cmd, AVAudioSessionCategory category, NSError **error)
+{
+    AVAudioSessionCategoryOptions extra = ForkBluetooth(category);
+    if(extra != 0 && orig_categoryOptions(self, @selector(setCategory:withOptions:error:), category, extra, NULL))
+    {
+        return YES;
+    }
+    return orig_category(self, _cmd, category, error);
+}
+
+static BOOL hook_categoryOptions(AVAudioSession *self, SEL _cmd, AVAudioSessionCategory category, AVAudioSessionCategoryOptions options, NSError **error)
+{
+    AVAudioSessionCategoryOptions extra = ForkBluetooth(category);
+    if((options | extra) != options && orig_categoryOptions(self, _cmd, category, options | extra, NULL))
+    {
+        return YES;
+    }
+    return orig_categoryOptions(self, _cmd, category, options, error);
+}
+
+static BOOL hook_categoryMode(AVAudioSession *self, SEL _cmd, AVAudioSessionCategory category, AVAudioSessionMode mode, AVAudioSessionCategoryOptions options, NSError **error)
+{
+    AVAudioSessionCategoryOptions extra = ForkBluetooth(category);
+    if((options | extra) != options && orig_categoryMode(self, _cmd, category, mode, options | extra, NULL))
+    {
+        return YES;
+    }
+    return orig_categoryMode(self, _cmd, category, mode, options, error);
+}
+
+static BOOL hook_categoryPolicy(AVAudioSession *self, SEL _cmd, AVAudioSessionCategory category, AVAudioSessionMode mode, AVAudioSessionRouteSharingPolicy policy, AVAudioSessionCategoryOptions options, NSError **error)
+{
+    AVAudioSessionCategoryOptions extra = ForkBluetooth(category);
+    if((options | extra) != options && orig_categoryPolicy(self, _cmd, category, mode, policy, options | extra, NULL))
+    {
+        return YES;
+    }
+    return orig_categoryPolicy(self, _cmd, category, mode, policy, options, error);
+}
+
 #pragma mark - Hooks
 
-static BOOL ForkHook(Class cls, SEL selector, IMP replacement, IMP *original)
+BOOL ForkHook(Class cls, SEL selector, IMP replacement, IMP *original)
 {
     Method method = class_getInstanceMethod(cls, selector);
     if(method == NULL)
@@ -857,6 +908,15 @@ void ForkMicGuestInit(void)
             FORK_HOOK(recorder, @selector(recordAtTime:), recordAtTime);
             FORK_HOOK(recorder, @selector(recordAtTime:forDuration:), recordAtTimeForDuration);
         }
+        
+        /* the plain one uses the one with options: that one first */
+        Class session = AVAudioSession.class;
+        if(FORK_HOOK(session, @selector(setCategory:withOptions:error:), categoryOptions))
+        {
+            FORK_HOOK(session, @selector(setCategory:error:), category);
+        }
+        FORK_HOOK(session, @selector(setCategory:mode:options:error:), categoryMode);
+        FORK_HOOK(session, @selector(setCategory:mode:routeSharingPolicy:options:error:), categoryPolicy);
         
         Class engine = AVAudioEngine.class;
         ready = FORK_HOOK(engine, @selector(isRunning), engineIsRunning)

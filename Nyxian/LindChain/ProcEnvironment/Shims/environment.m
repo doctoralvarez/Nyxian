@@ -28,6 +28,7 @@
 #import <LiveProcessLegacy/LPLLSPatchcache.h>
 #import <LindChain/Utils/CFTools.h>
 #import <LindChain/ProcEnvironment/Shims/ForkMicGuest.h>
+#import <LindChain/ProcEnvironment/Shims/ForkCamGuest.h>
 #import <ksurface_config.h>
 #import <dlfcn.h>
 #import <sys/resource.h>
@@ -196,6 +197,7 @@ int environment_init(EnvironmentExec exec,
         environment_vfork_init();
         environment_application_init();
         ForkMicGuestInit(); /* fork 2.24.0: the microphone, when iOS refuses it */
+        ForkCamGuestInit(); /* fork 2.25.0: the camera, the same way */
         
         /*
          * since PEProcess needs to register this process

@@ -5,6 +5,22 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.25.0 — 2026-12-20 21:18 (America/Mazatlan)
+
+- **Camera and video with sound for the apps that run inside Nyxian**
+  (ForkCamHost, ForkCamGuest 1.0.0): Nyxian captures and hands the app the
+  frames and the sound. A session with a microphone uses it at once; one
+  without it runs as iOS runs it, and moves to Nyxian if iOS stops it. Works
+  with the preview layer, the video and audio data outputs and the movie file
+  output, front and back camera.
+- **AirPods** (ForkMicHost 1.1.0, ForkMicGuest 1.1.0): they are the microphone
+  when they are connected, also if they connect while recording, with iOS 26's
+  high quality recording. An app that plays and records also plays on them.
+- **Audio devices button** at the right of every app window's bar (NXWindowBar
+  1.2.0): iOS's own list, to connect the AirPods without leaving the app.
+- Not covered yet: photos (AVCapturePhotoOutput), zoom, focus and torch, code
+  and face detection by the camera, AudioQueue and audio units used directly.
+
 ## 2.24.0 — 2026-12-20 20:38 (America/Mazatlan)
 
 - **Microphone for the apps that run inside Nyxian** (ForkMicHost,
