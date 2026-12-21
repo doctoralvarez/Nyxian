@@ -1,5 +1,8 @@
-# fork doctoralvarez/Nyxian — version 1.4.0 (2026-12-18 08:30 America/Mazatlan)
+# fork doctoralvarez/Nyxian — version 1.5.0 (2026-12-20 17:50 America/Mazatlan)
 # Changelog:
+#  - 1.5.0 (2026-12-20 17:50 America/Mazatlan): before archiving, the app's iOS deployment target is compared
+#    with the iOS SDK of the Xcode on that Mac. If the Mac's Xcode is too old (e.g. Xcode 26.6 for an iOS 27
+#    app), it stops at once with a clear message instead of failing later with compiler errors.
 #  - 1.4.0 (2026-12-18 08:30 America/Mazatlan): "Free disk space (your Mac)": below 30 GB free it removes old
 #    DerivedData, Archives and App Store cache slots untouched for 6 h (three runners share the Mac's disk).
 #  - 1.3.0 (2026-12-17 18:55 America/Mazatlan): on your own Mac the archive keeps a cache per app and runner
@@ -156,6 +159,16 @@ jobs:
           python3 nyxian/tools/fork/appstore/make_project.py "$WORK/request" "$WORK/request" > "$WORK/scheme.txt" 2> "$WORK/out/log.txt"
           python3 nyxian/tools/fork/appstore/progress.py set project 8 "Making the Xcode project" || true
           (cd "$WORK/request" && xcodegen generate --spec project.yml) >> "$WORK/out/log.txt" 2>&1
+          # 1.5.0: this Mac's Xcode must know the app's iOS version
+          SDKV=$(xcrun --sdk iphoneos --show-sdk-version 2>/dev/null || echo 0)
+          TGT=$(grep -rhoE 'IPHONEOS_DEPLOYMENT_TARGET[" =:]+[0-9]+(\.[0-9]+)?' "$WORK/request"/*.xcodeproj/project.pbxproj "$WORK/request/project.yml" 2>/dev/null \
+                | grep -oE '[0-9]+(\.[0-9]+)?$' | sort -V | tail -1 || true)
+          echo "iOS deployment target ${TGT:-?}, iOS SDK of this Xcode $SDKV" >> "$WORK/out/log.txt"
+          if [ -n "$TGT" ] && [ "${TGT%%.*}" -gt "${SDKV%%.*}" ] 2>/dev/null; then
+            XV=$(xcodebuild -version 2>/dev/null | head -1)
+            echo "error: this app targets iOS $TGT but this Mac has $XV (iOS SDK $SDKV). Send it again when your Mac is on, or when GitHub's Xcode 27 Mac is free (Settings: NYXIAN_APPSTORE_GITHUB_MAC = xcode-27)." >> "$WORK/out/log.txt"
+            exit 1
+          fi
           echo "Xcode project ready"
 
       - name: Check the App Store Connect key

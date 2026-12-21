@@ -1,5 +1,8 @@
-# fork doctoralvarez/Nyxian — version 1.14.0
+# fork doctoralvarez/Nyxian — version 1.15.0
 # Changelog:
+#  - 1.15.0 (2026-12-20 17:50 America/Mazatlan): when GitHub's Xcode 27 Mac is busy the upload now waits for it
+#    instead of moving to GitHub's standard Mac (macos-latest), which has Xcode 26.6: apps whose deployment
+#    target is iOS 27 (or that use iOS 27 APIs) failed there ("cannot find 'UISceneAccessory' in scope").
 #  - 1.14.0 (2026-12-18 12:15 America/Mazatlan): "your Mac's main runner" is the one labelled "nyxian" (the App Store runner still goes first).
 #  - 1.13.0 (2026-12-17 18:55 America/Mazatlan): a second runner on your Mac only for App Store uploads
 #    (label "appstore-mac", installed with tools/fork/setup_appstore_runner.sh, without the default labels so
@@ -213,8 +216,8 @@ jobs:
               done
             done
             if [ "$busy27" -gt 0 ]; then
-              echo "::notice::GitHub's Xcode 27 Mac is building Nyxian: this upload goes to GitHub's standard Mac at the same time"
-              choice='"macos-latest"'
+              # 1.15.0: it waits for that Mac (macos-latest has an older Xcode, not enough for iOS 27 apps)
+              echo "::notice::GitHub's Xcode 27 Mac is busy ($busy27 job(s)): this upload waits for it"
             fi
           fi
           echo "runs_on=$choice" >> "$GITHUB_OUTPUT"
