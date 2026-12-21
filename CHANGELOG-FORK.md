@@ -5,6 +5,17 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.23.0 — 2026-12-20 18:25 (America/Mazatlan)
+
+- **Import App from Zip compiles C, C++ and Objective-C** (ForkAppZipImport
+  1.7.0): those files and their headers went to Resources, where nothing is
+  compiled ("undefined symbol" at the link). They now stay in their folders at
+  the project's root, and the C / C++ / linker flags of the zip's
+  Config/Project.plist are used with them (-lc++ is added for C++). Importing
+  over a project that was imported wrong repairs it.
+- **Microphone**: LiveProcess (the process that runs your apps inside Nyxian)
+  declares NSMicrophoneUsageDescription too; until now only Nyxian itself did.
+
 ## 2.22.2 — 2026-12-20 18:15 (America/Mazatlan)
 
 - **One upload per app at a time** (ForkAppStoreConnect 1.15.0): Subir a

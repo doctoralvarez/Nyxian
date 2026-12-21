@@ -1,6 +1,14 @@
 /*
- Fork doctoralvarez/Nyxian — version 1.6.0
+ Fork doctoralvarez/Nyxian — version 1.7.0
  Changelog:
+  - 1.7.0 (2026-12-20 18:25 America/Mazatlan): C, C++ and Objective-C sources. They (and their headers) were
+    copied into Resources, which is never compiled ("undefined symbol" at the
+    link); now they keep their folders at the project's root, like the Swift
+    files. When the zip is a Nyxian project with such code, the C, C++ and
+    linker flags of its Config/Project.plist are used too (its -I folders and
+    -D definitions); -lc++ is added when there is C++. Replace also removes
+    the copies an earlier import left in Resources. What is inside the zip's
+    own Resources folder stays a resource.
   - 1.6.0 (2026-12-20 16:50 America/Mazatlan): a zip whose projects already exist is imported over them
     right away (Replace: Swift files replaced; Config, bundle ID, name, icon and
     extensions stay; new parts are created): no Import / Replace questions,
@@ -155,6 +163,10 @@ enum ForkAppZipImport {
         ((try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)) ?? [])
             .filter { !skipped($0) }
     }
+
+    /// 1.7: code the clang side of the build compiles, and the headers it includes
+    private static let nativeSources: Set<String> = ["c", "cpp", "m", "mm"]
+    private static let nativeHeaders: Set<String> = ["h", "hh", "hpp", "inc", "modulemap"]
 
     /// Every file under a folder, without Xcode's own folders
     private static func files(in folder: URL) -> [URL] {
@@ -638,6 +650,22 @@ enum ForkAppZipImport {
         var entitlements: [String: Any] = [:]
         var resources = 0
         var catalogs: [URL] = []
+        /* 1.7: C, C++ and Objective-C */
+        var native: [String] = []
+        var zipConfig: [String: Any] = [:]
+        if replacing {
+            let zipFolders: [URL] = [part.folder] + shared.map { $0.folder }
+            let bringsNative = zipFolders.contains { folder in
+                files(in: folder).contains { nativeSources.contains($0.pathExtension) && !relative($0, to: folder).hasPrefix("Resources/") }
+            }
+            if bringsNative {
+                let resourcesPath = project.resourcesURL.standardizedFileURL.path + "/"
+                for file in files(in: root) where nativeSources.contains(file.pathExtension) || nativeHeaders.contains(file.pathExtension) {
+                    if file.standardizedFileURL.path.hasPrefix(resourcesPath) { continue }
+                    try? fm.removeItem(at: file)
+                }
+            }
+        }
 
         func take(_ folder: URL, prefix: String) throws {
             /* the shared code's folder stays apart: Shared/<name>/… */
@@ -652,9 +680,19 @@ enum ForkAppZipImport {
                 /* 1.2.1: a zipped Nyxian project: its Config is the new project's own */
                 if raw.hasPrefix("Config/") {
                     if name == "AppEntitlements.plist" { entitlements.merge(readPlist(file)) { a, _ in a } }
+                    if raw == "Config/Project.plist" && zipConfig.isEmpty { zipConfig = readPlist(file) }
                     continue
                 }
                 let rel = prefix + raw
+                /* 1.7: C, C++ and Objective-C go to the root, where the build looks for them */
+                if nativeSources.contains(file.pathExtension) || nativeHeaders.contains(file.pathExtension),
+                   !raw.hasPrefix("Resources/") {
+                    try copy(file, to: root.appendingPathComponent(rel))
+                    if nativeSources.contains(file.pathExtension) { native.append(rel) }
+                    /* the copy an earlier import left in Resources */
+                    removeStaleResource(rel, in: project.resourcesURL)
+                    continue
+                }
                 switch file.pathExtension {
                 case "swift":
                     try copy(file, to: root.appendingPathComponent(rel))
@@ -678,6 +716,11 @@ enum ForkAppZipImport {
         }
         try take(part.folder, prefix: "")
         for s in shared { try take(s.folder, prefix: "Shared/\(s.name)/") }
+
+        if !native.isEmpty {
+            useNativeFlags(of: zipConfig, sources: native, in: project)
+            notes.append("\(part.name): \(native.count) C / C++ / Objective-C file\(native.count == 1 ? "" : "s") to compile.")
+        }
 
         /* images of the asset catalogs as loose files; the app's icon */
         var iconDone = false
@@ -844,6 +887,42 @@ enum ForkAppZipImport {
             return a.compactMap { clean($0, executable: executable) }
         default:
             return value
+        }
+    }
+
+    /// 1.7: the clang and linker flags the zip's own project had, for its C, C++ or Objective-C code
+    private static func useNativeFlags(of zipConfig: [String: Any], sources: [String], in project: NXProject) {
+        let root = project.url as URL
+        let plistURL = root.appendingPathComponent("Config/Project.plist")
+        var plist = readPlist(plistURL)
+        guard !plist.isEmpty else { return }
+        if let flags = zipConfig["NXClangFlags"] as? [String], !flags.isEmpty { plist["NXClangFlags"] = flags }
+        if let flags = zipConfig["NXLinkerFlags"] as? [String], !flags.isEmpty { plist["NXLinkerFlags"] = flags }
+        if let auto = zipConfig["NXLinkFrameworksAutomatically"] as? Bool { plist["NXLinkFrameworksAutomatically"] = auto }
+        let clangFlags = plist["NXClangFlags"] as? [String] ?? []
+        var linkerFlags = plist["NXLinkerFlags"] as? [String] ?? []
+        let hasCXX = sources.contains { $0.hasSuffix(".cpp") || $0.hasSuffix(".mm") }
+        if hasCXX && !clangFlags.contains("-lc++") && !linkerFlags.contains("-lc++") {
+            linkerFlags.append("-lc++")
+            plist["NXLinkerFlags"] = linkerFlags
+        }
+        if let data = try? PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0) {
+            try? data.write(to: plistURL, options: .atomic)
+        }
+    }
+
+    /// 1.7: removes a file of Resources, and the folders it leaves empty
+    private static func removeStaleResource(_ relativePath: String, in resources: URL) {
+        let fm = FileManager.default
+        let file = resources.appendingPathComponent(relativePath)
+        guard fm.fileExists(atPath: file.path) else { return }
+        try? fm.removeItem(at: file)
+        let top = resources.standardizedFileURL.path
+        var folder = file.deletingLastPathComponent().standardizedFileURL
+        while folder.path.hasPrefix(top + "/") {
+            guard let left = try? fm.contentsOfDirectory(atPath: folder.path), left.isEmpty else { break }
+            try? fm.removeItem(at: folder)
+            folder = folder.deletingLastPathComponent().standardizedFileURL
         }
     }
 

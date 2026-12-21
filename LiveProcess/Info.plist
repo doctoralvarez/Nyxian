@@ -46,6 +46,9 @@
 		<key>NSExtensionPrincipalClass</key>
 		<string>LiveProcessHandler</string>
 	</dict>
+	<!-- fork 2.23.0: Nyxian's own Info.plist already has it; also here, in the process that runs the apps -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>The guest app is requesting for this permission.</string>
 	<key>NSLocationDefaultAccuracyReduced</key>
 	<true/>
 	<key>SBAppUsesLocalNotifications</key>
