@@ -5,6 +5,18 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.24.0 — 2026-12-20 20:38 (America/Mazatlan)
+
+- **Microphone for the apps that run inside Nyxian** (ForkMicHost,
+  ForkMicGuest 1.0.0): iOS lets the process that runs them ask for the
+  microphone but not record. Now, when iOS refuses, Nyxian records and hands
+  the sound to the app, which needs no change: AVAudioRecorder, and
+  AVAudioEngine with a tap on its input node. The microphone is released when
+  the app stops, closes or stops reading.
+- Not covered yet: AudioQueue, audio units used directly, video with sound
+  (AVCaptureSession), and an engine that sends the microphone on to other
+  nodes.
+
 ## 2.23.0 — 2026-12-20 18:25 (America/Mazatlan)
 
 - **Import App from Zip compiles C, C++ and Objective-C** (ForkAppZipImport

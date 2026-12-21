@@ -27,6 +27,7 @@
 #import <LiveProcessLegacy/LPLVRoot.h>
 #import <LiveProcessLegacy/LPLLSPatchcache.h>
 #import <LindChain/Utils/CFTools.h>
+#import <LindChain/ProcEnvironment/Shims/ForkMicGuest.h>
 #import <ksurface_config.h>
 #import <dlfcn.h>
 #import <sys/resource.h>
@@ -194,6 +195,7 @@ int environment_init(EnvironmentExec exec,
         environment_posix_spawn_init();
         environment_vfork_init();
         environment_application_init();
+        ForkMicGuestInit(); /* fork 2.24.0: the microphone, when iOS refuses it */
         
         /*
          * since PEProcess needs to register this process

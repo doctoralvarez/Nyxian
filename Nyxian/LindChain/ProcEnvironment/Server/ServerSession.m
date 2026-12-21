@@ -21,8 +21,9 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.1.0
+ Fork doctoralvarez/Nyxian — version 1.2.0
  Changelog:
+  - 1.2.0 (2026-12-20): the microphone for the app (ForkMicHost).
   - 1.1.0 (2026-11-10): the refusal report goes to Python's home as ForkPython
     saved it (fork.python.home): inside LiveContainer NSHomeDirectory() differs.
   - 1.0.0 (2026-11-10): posix_spawn replies -(100 + PEProcessSpawnFailure) when
@@ -34,6 +35,7 @@
 
 #import <mach/mach.h>
 #import <LindChain/ProcEnvironment/Server/ServerSession.h>
+#import <LindChain/ProcEnvironment/Server/ForkMicHost.h>
 #import <LindChain/ProcEnvironment/PEProcess.h>
 #import <Frameworks/LiveProcessLegacy/LindChain/Services/bootstrapd/LDEApplicationWorkspace.h>
 #import <LindChain/WindowServer/NXWindowServer.h>
@@ -75,12 +77,14 @@ static void PEForkWriteSpawnRefusal(ksurface_proc_t *proc, pid_t pid, NSString *
 
 @implementation ServerSession {
     pid_t _processIdentifier;
+    ForkMicClient *_microphone;
 }
 
 - (instancetype)initWithProcessidentifier:(pid_t)pid
 {
     self = [super init];
     _processIdentifier = pid;
+    _microphone = [[ForkMicClient alloc] init];
     return self;
 }
 
@@ -205,6 +209,24 @@ static void PEForkWriteSpawnRefusal(ksurface_proc_t *proc, pid_t pid, NSString *
     {
         kvo_release(_proc);
     }
+}
+
+/*
+ fork: the microphone
+ */
+- (void)forkMicStartWithReply:(void (^)(NSString *error, double sampleRate))reply
+{
+    [_microphone startWithReply:reply];
+}
+
+- (void)forkMicReadWithReply:(void (^)(NSData *samples, BOOL running))reply
+{
+    [_microphone readWithReply:reply];
+}
+
+- (void)forkMicStop
+{
+    [_microphone stop];
 }
 
 @end

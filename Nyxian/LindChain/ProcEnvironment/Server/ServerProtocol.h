@@ -42,6 +42,13 @@
  */
 - (void)setSnapshot:(UIImage*)image;
 
+/*
+ fork 2.24.0: the microphone (ForkMicHost / ForkMicGuest). samples: mono 32-bit float
+ */
+- (void)forkMicStartWithReply:(void (^)(NSString *error, double sampleRate))reply;
+- (void)forkMicReadWithReply:(void (^)(NSData *samples, BOOL running))reply;
+- (void)forkMicStop;
+
 @end
 
 #endif /* PROCENVIRONMENT_SERVER_SERVERPROTOCOL_H */
