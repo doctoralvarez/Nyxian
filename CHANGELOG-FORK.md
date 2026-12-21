@@ -5,6 +5,15 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.26.0 — 2026-12-20 21:42 (America/Mazatlan)
+
+- **The rest of the camera inside Nyxian** (ForkCamHost 1.1.0, ForkCamGuest
+  1.1.0, ForkCamParts 1.0.0): photos with flash (JPEG and HEIC), QR and bar
+  codes, zoom, tap to focus, exposure, torch, and the lens the app picks
+  (ultra wide, telephoto...), also with its preview layer's points.
+- Not covered: Live Photos, RAW, depth, faces, several cameras at once, frame
+  rates set on the device, AudioQueue and audio units used directly.
+
 ## 2.25.0 — 2026-12-20 21:18 (America/Mazatlan)
 
 - **Camera and video with sound for the apps that run inside Nyxian**

@@ -53,9 +53,13 @@
 /*
  fork 2.25.0: the camera (ForkCamHost / ForkCamGuest). A reply without a surface: no new frame yet
  */
-- (void)forkCamStartWithPosition:(NSInteger)position preset:(NSString *)preset format:(uint32_t)format angle:(double)angle withReply:(void (^)(NSString *error))reply;
-- (void)forkCamReadWithReply:(void (^)(IOSurface *surface, int64_t value, int32_t timescale, BOOL running))reply;
+- (void)forkCamStartWithPosition:(NSInteger)position lens:(NSString *)lens preset:(NSString *)preset format:(uint32_t)format angle:(double)angle codes:(NSString *)codes withReply:(void (^)(NSString *error))reply;
+- (void)forkCamReadWithReply:(void (^)(IOSurface *surface, NSData *codes, int64_t value, int32_t timescale, BOOL running))reply;
 - (void)forkCamStop;
+/* fork 2.26.0: zoom, torch, focusMode, focusPoint, exposureMode, exposurePoint, bias */
+- (void)forkCamControl:(NSString *)name value:(double)value x:(double)x y:(double)y;
+/* flash: AVCaptureFlashMode. data: JPEG or HEIC */
+- (void)forkCamPhotoWithFlash:(NSInteger)flash jpeg:(BOOL)jpeg angle:(double)angle withReply:(void (^)(NSData *data, NSString *error))reply;
 
 @end
 

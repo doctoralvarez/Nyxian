@@ -21,8 +21,9 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.3.0
+ Fork doctoralvarez/Nyxian — version 1.4.0
  Changelog:
+  - 1.4.0 (2026-12-20): photos and the camera's controls for the app.
   - 1.3.0 (2026-12-20): the camera for the app (ForkCamHost).
   - 1.2.0 (2026-12-20): the microphone for the app (ForkMicHost).
   - 1.1.0 (2026-11-10): the refusal report goes to Python's home as ForkPython
@@ -236,12 +237,12 @@ static void PEForkWriteSpawnRefusal(ksurface_proc_t *proc, pid_t pid, NSString *
 /*
  fork: the camera
  */
-- (void)forkCamStartWithPosition:(NSInteger)position preset:(NSString *)preset format:(uint32_t)format angle:(double)angle withReply:(void (^)(NSString *error))reply
+- (void)forkCamStartWithPosition:(NSInteger)position lens:(NSString *)lens preset:(NSString *)preset format:(uint32_t)format angle:(double)angle codes:(NSString *)codes withReply:(void (^)(NSString *error))reply
 {
-    [_camera startWithPosition:position preset:preset format:format angle:angle reply:reply];
+    [_camera startWithPosition:position lens:lens preset:preset format:format angle:angle codes:codes reply:reply];
 }
 
-- (void)forkCamReadWithReply:(void (^)(IOSurface *surface, int64_t value, int32_t timescale, BOOL running))reply
+- (void)forkCamReadWithReply:(void (^)(IOSurface *surface, NSData *codes, int64_t value, int32_t timescale, BOOL running))reply
 {
     [_camera readWithReply:reply];
 }
@@ -249,6 +250,16 @@ static void PEForkWriteSpawnRefusal(ksurface_proc_t *proc, pid_t pid, NSString *
 - (void)forkCamStop
 {
     [_camera stop];
+}
+
+- (void)forkCamControl:(NSString *)name value:(double)value x:(double)x y:(double)y
+{
+    [_camera control:name value:value point:CGPointMake(x, y)];
+}
+
+- (void)forkCamPhotoWithFlash:(NSInteger)flash jpeg:(BOOL)jpeg angle:(double)angle withReply:(void (^)(NSData *data, NSString *error))reply
+{
+    [_camera photoWithFlash:flash jpeg:jpeg angle:angle reply:reply];
 }
 
 @end

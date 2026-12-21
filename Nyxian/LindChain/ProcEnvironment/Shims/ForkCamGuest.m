@@ -1,13 +1,16 @@
 /*
- Fork doctoralvarez/Nyxian — version 1.0.0
+ Fork doctoralvarez/Nyxian — version 1.1.0
  Changelog:
+  - 1.1.0 (2026-12-20): photos (AVCapturePhotoOutput), codes
+    (AVCaptureMetadataOutput), the lens the app picks, zoom, focus, exposure
+    and torch (ForkCamParts), and the preview layer's point conversions.
   - 1.0.0 (2026-12-20): a session without a microphone runs as iOS runs it, and
     moves to Nyxian's camera only if iOS stops it. A session with a microphone
     goes to Nyxian at once (iOS never lets this process record sound).
     Covered: AVCaptureVideoPreviewLayer, AVCaptureVideoDataOutput,
-    AVCaptureAudioDataOutput and AVCaptureMovieFileOutput. Not covered: photos
-    (AVCapturePhotoOutput), several cameras at once, metadata (codes, faces),
-    and the device's zoom, focus and torch.
+    AVCaptureAudioDataOutput and AVCaptureMovieFileOutput. Not covered: several
+    cameras at once, faces, Live Photos, RAW, depth, and frame rates or formats
+    set on the device.
 */
 
 #import <AVFoundation/AVFoundation.h>
@@ -19,6 +22,7 @@
 #import <stdatomic.h>
 #import <stdbool.h>
 #import <LindChain/ProcEnvironment/Shims/ForkCamGuest.h>
+#import <LindChain/ProcEnvironment/Shims/ForkCamParts.h>
 #import <LindChain/ProcEnvironment/Shims/ForkMicGuest.h>
 #import <LindChain/ProcEnvironment/Shims/proxy.h>
 
@@ -206,6 +210,9 @@ static void ForkCamSync(dispatch_block_t work)
 }
 - (BOOL)begin;
 - (void)end;
+/// Between the camera's own coordinates (0 to 1, as the sensor lies) and a preview layer's
+- (CGPoint)layerPoint:(CGPoint)point on:(AVCaptureVideoPreviewLayer *)layer;
+- (CGPoint)cameraPoint:(CGPoint)point on:(AVCaptureVideoPreviewLayer *)layer;
 @end
 
 /// Every state that runs, to find the one of an output or a preview layer
@@ -227,7 +234,11 @@ static AVCaptureDeviceInput *ForkInput(AVCaptureSession *session, AVMediaType ty
 @implementation ForkCaptureState {
     NSUInteger _generation;
     NSInteger _position;
+    NSString *_lens;
     NSString *_preset;
+    NSString *_codes;
+    CMVideoDimensions _size;    /* of the frames, as they arrive */
+    AVCaptureDevice *_device;
     uint32_t _format;
     double _angle;
     BOOL _hasCamera;
@@ -277,9 +288,19 @@ static AVCaptureDeviceInput *ForkInput(AVCaptureSession *session, AVMediaType ty
         return NO;
     }
     NSInteger position = camera.device.position;
+    NSString *lens = camera.device.deviceType ?: @"";
+    _device = camera.device;
     NSString *preset = now.sessionPreset ?: @"";
     uint32_t format = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
     double angle = 90;
+    NSString *codes = @"";
+    for(AVCaptureOutput *output in _outputs)
+    {
+        if([output isKindOfClass:AVCaptureMetadataOutput.class])
+        {
+            codes = [((AVCaptureMetadataOutput *)output).metadataObjectTypes componentsJoinedByString:@","] ?: @"";
+        }
+    }
     for(AVCaptureOutput *output in _outputs)
     {
         if([output isKindOfClass:AVCaptureVideoDataOutput.class])
@@ -294,10 +315,12 @@ static AVCaptureDeviceInput *ForkInput(AVCaptureSession *session, AVMediaType ty
             break;
         }
     }
-    BOOL changed = hasCamera != _hasCamera || position != _position || format != _format || fabs(angle - _angle) > 0.5 || ![preset isEqualToString:_preset ?: @""];
+    BOOL changed = hasCamera != _hasCamera || position != _position || format != _format || fabs(angle - _angle) > 0.5 || ![preset isEqualToString:_preset ?: @""] || ![lens isEqualToString:_lens ?: @""] || ![codes isEqualToString:_codes ?: @""];
     _hasCamera = hasCamera;
     _position = position;
+    _lens = lens;
     _preset = preset;
+    _codes = codes;
     _format = format;
     _angle = angle;
     return changed;
@@ -313,7 +336,7 @@ static AVCaptureDeviceInput *ForkInput(AVCaptureSession *session, AVMediaType ty
     }
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
     __block NSString *problem = @"Nyxian did not answer.";
-    [hostProcessProxy forkCamStartWithPosition:_position preset:_preset format:_format angle:_angle withReply:^(NSString *error) {
+    [hostProcessProxy forkCamStartWithPosition:_position lens:_lens preset:_preset format:_format angle:_angle codes:_codes withReply:^(NSString *error) {
         problem = error;
         dispatch_semaphore_signal(done);
     }];
@@ -321,6 +344,11 @@ static AVCaptureDeviceInput *ForkInput(AVCaptureSession *session, AVMediaType ty
     {
         [hostProcessProxy forkCamStop];
         return @"Nyxian did not answer.";
+    }
+    if(problem == nil)
+    {
+        ForkCamDeviceHook(_device);
+        ForkCamDeviceApply(_device);
     }
     return problem;
 }
@@ -375,6 +403,7 @@ static AVCaptureDeviceInput *ForkInput(AVCaptureSession *session, AVMediaType ty
         {
             [gRunning removeObject:self];
         }
+        ForkCamDeviceForget();
         [hostProcessProxy forkCamStop];
         [ForkMicStream.shared removeConsumer:self->_sound];
         self->_sound = nil;
@@ -388,9 +417,11 @@ static AVCaptureDeviceInput *ForkInput(AVCaptureSession *session, AVMediaType ty
 - (void)readFrame:(NSUInteger)generation
 {
     __weak typeof(self) weakSelf = self;
-    [hostProcessProxy forkCamReadWithReply:^(IOSurface *surface, int64_t value, int32_t timescale, BOOL alive) {
+    [hostProcessProxy forkCamReadWithReply:^(IOSurface *surface, NSData *codes, int64_t value, int32_t timescale, BOOL alive) {
         dispatch_async(ForkCamQueue(), ^{
-            [weakSelf gotFrame:surface time:CMTimeMake(value, timescale > 0 ? timescale : 1) alive:alive generation:generation];
+            CMTime time = CMTimeMake(value, timescale > 0 ? timescale : 1);
+            [weakSelf gotCodes:codes time:time generation:generation];
+            [weakSelf gotFrame:surface time:time alive:alive generation:generation];
         });
     }];
 }
@@ -447,8 +478,102 @@ static AVCaptureDeviceInput *ForkInput(AVCaptureSession *session, AVMediaType ty
     [self readFrame:generation];
 }
 
+- (void)gotCodes:(NSData *)codes time:(CMTime)time generation:(NSUInteger)generation
+{
+    if(codes == nil || !atomic_load(&running) || _generation != generation)
+    {
+        return;
+    }
+    for(AVCaptureOutput *output in _outputs)
+    {
+        if(![output isKindOfClass:AVCaptureMetadataOutput.class])
+        {
+            continue;
+        }
+        AVCaptureMetadataOutput *reader = (AVCaptureMetadataOutput *)output;
+        id<AVCaptureMetadataOutputObjectsDelegate> listener = reader.metadataObjectsDelegate;
+        dispatch_queue_t queue = reader.metadataObjectsCallbackQueue;
+        if(listener == nil || queue == nil || ![listener respondsToSelector:@selector(captureOutput:didOutputMetadataObjects:fromConnection:)])
+        {
+            continue;
+        }
+        NSArray<AVMetadataObject *> *objects = ForkCodesMake(codes, reader.metadataObjectTypes, reader.rectOfInterest, time);
+        AVCaptureConnection *connection = reader.connections.firstObject;
+        dispatch_async(queue, ^{
+            [listener captureOutput:reader didOutputMetadataObjects:objects fromConnection:connection];
+        });
+    }
+}
+
+#pragma mark Points
+
+/// How the picture lies in a layer: its size there and the turn from the sensor's position
+- (CGSize)picture:(AVCaptureVideoPreviewLayer *)layer turn:(int *)turn
+{
+    AVCaptureConnection *connection = layer.connection;
+    double shown = connection != nil ? connection.videoRotationAngle : 90;
+    *turn = ((int)lround(shown / 90.0) % 4 + 4) % 4;
+    BOOL arrivesSideways = ((int)lround(_angle / 90.0)) % 2 != 0;
+    CGSize sensor = _size.width > 0 ? CGSizeMake(arrivesSideways ? _size.height : _size.width, arrivesSideways ? _size.width : _size.height) : CGSizeMake(16, 9);
+    CGSize picture = *turn % 2 != 0 ? CGSizeMake(sensor.height, sensor.width) : sensor;
+    CGSize room = layer.bounds.size;
+    if([layer.videoGravity isEqualToString:AVLayerVideoGravityResize])
+    {
+        return room;
+    }
+    double across = room.width / picture.width;
+    double down = room.height / picture.height;
+    double scale = [layer.videoGravity isEqualToString:AVLayerVideoGravityResizeAspectFill] ? MAX(across, down) : MIN(across, down);
+    return CGSizeMake(picture.width * scale, picture.height * scale);
+}
+
+- (CGPoint)layerPoint:(CGPoint)point on:(AVCaptureVideoPreviewLayer *)layer
+{
+    int turn = 0;
+    CGSize picture = [self picture:layer turn:&turn];
+    double x = point.x, y = point.y;
+    switch(turn)
+    {
+        case 1: x = 1 - point.y; y = point.x; break;
+        case 2: x = 1 - point.x; y = 1 - point.y; break;
+        case 3: x = point.y; y = 1 - point.x; break;
+        default: break;
+    }
+    if(_position == AVCaptureDevicePositionFront)
+    {
+        x = 1 - x;
+    }
+    CGRect bounds = layer.bounds;
+    return CGPointMake(CGRectGetMidX(bounds) + (x - 0.5) * picture.width, CGRectGetMidY(bounds) + (y - 0.5) * picture.height);
+}
+
+- (CGPoint)cameraPoint:(CGPoint)point on:(AVCaptureVideoPreviewLayer *)layer
+{
+    int turn = 0;
+    CGSize picture = [self picture:layer turn:&turn];
+    if(picture.width <= 0 || picture.height <= 0)
+    {
+        return CGPointMake(0.5, 0.5);
+    }
+    CGRect bounds = layer.bounds;
+    double x = (point.x - CGRectGetMidX(bounds)) / picture.width + 0.5;
+    double y = (point.y - CGRectGetMidY(bounds)) / picture.height + 0.5;
+    if(_position == AVCaptureDevicePositionFront)
+    {
+        x = 1 - x;
+    }
+    switch(turn)
+    {
+        case 1: return CGPointMake(y, 1 - x);
+        case 2: return CGPointMake(1 - x, 1 - y);
+        case 3: return CGPointMake(1 - y, x);
+        default: return CGPointMake(x, y);
+    }
+}
+
 - (void)deliver:(CMSampleBufferRef)sample from:(AVCaptureSession *)now
 {
+    _size = CMVideoFormatDescriptionGetDimensions(CMSampleBufferGetFormatDescription(sample));
     [movie video:sample];
     
     for(AVCaptureOutput *output in _outputs)
@@ -714,7 +839,138 @@ static ForkCaptureState *ForkCaptureOfOutput(AVCaptureOutput *output)
     return nil;
 }
 
+BOOL ForkCamIsOn(void)
+{
+    if(gRunning == nil)
+    {
+        return NO;
+    }
+    @synchronized(gRunning)
+    {
+        return gRunning.allObjects.count > 0;
+    }
+}
+
+static ForkCaptureState *ForkCaptureOfLayer(AVCaptureVideoPreviewLayer *layer)
+{
+    AVCaptureSession *session = layer.session;
+    if(session == nil)
+    {
+        return nil;
+    }
+    ForkCaptureState *state = objc_getAssociatedObject(session, &kForkSessionKey);
+    return state != nil && atomic_load(&state->running) ? state : nil;
+}
+
+#pragma mark - Photos
+
+static void ForkPhotoTake(AVCapturePhotoOutput *output, AVCapturePhotoSettings *settings, id<AVCapturePhotoCaptureDelegate> delegate)
+{
+    AVCaptureConnection *connection = [output connectionWithMediaType:AVMediaTypeVideo];
+    double angle = connection != nil ? connection.videoRotationAngle : 90;
+    NSString *codec = settings.format[AVVideoCodecKey];
+    BOOL jpeg = codec == nil || [codec isEqualToString:AVVideoCodecTypeJPEG];
+    AVCaptureResolvedPhotoSettings *resolved = ForkPhotoSettingsMake(settings, (CMVideoDimensions){ 0, 0 });
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if([delegate respondsToSelector:@selector(captureOutput:willBeginCaptureForResolvedSettings:)])
+        {
+            [delegate captureOutput:output willBeginCaptureForResolvedSettings:resolved];
+        }
+        if([delegate respondsToSelector:@selector(captureOutput:willCapturePhotoForResolvedSettings:)])
+        {
+            [delegate captureOutput:output willCapturePhotoForResolvedSettings:resolved];
+        }
+    });
+    [hostProcessProxy forkCamPhotoWithFlash:settings.flashMode jpeg:jpeg angle:angle withReply:^(NSData *data, NSString *problem) {
+        CMTime time = CMClockGetTime(CMClockGetHostTimeClock());
+        NSError *error = nil;
+        if(data == nil)
+        {
+            fprintf(stderr, "[Nyxian] camera: photo: %s\n", problem.UTF8String ?: "?");
+            error = [NSError errorWithDomain:AVFoundationErrorDomain code:AVErrorUnknown userInfo:@{ NSLocalizedDescriptionKey: problem ?: @"The photo failed." }];
+        }
+        AVCapturePhoto *photo = ForkPhotoMake(data ?: NSData.data, settings, time);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if([delegate respondsToSelector:@selector(captureOutput:didCapturePhotoForResolvedSettings:)])
+            {
+                [delegate captureOutput:output didCapturePhotoForResolvedSettings:photo.resolvedSettings];
+            }
+            if([delegate respondsToSelector:@selector(captureOutput:didFinishProcessingPhoto:error:)])
+            {
+                [delegate captureOutput:output didFinishProcessingPhoto:photo error:error];
+            }
+            if([delegate respondsToSelector:@selector(captureOutput:didFinishCaptureForResolvedSettings:error:)])
+            {
+                [delegate captureOutput:output didFinishCaptureForResolvedSettings:photo.resolvedSettings error:error];
+            }
+        });
+    }];
+}
+
 #pragma mark - Hooks
+
+static void (*orig_photoCapture)(AVCapturePhotoOutput *, SEL, AVCapturePhotoSettings *, id<AVCapturePhotoCaptureDelegate>);
+static CGPoint (*orig_layerToCamera)(AVCaptureVideoPreviewLayer *, SEL, CGPoint);
+static CGPoint (*orig_cameraToLayer)(AVCaptureVideoPreviewLayer *, SEL, CGPoint);
+static CGRect (*orig_layerRectToOutput)(AVCaptureVideoPreviewLayer *, SEL, CGRect);
+static CGRect (*orig_outputRectToLayer)(AVCaptureVideoPreviewLayer *, SEL, CGRect);
+static AVMetadataObject *(*orig_transformedObject)(AVCaptureVideoPreviewLayer *, SEL, AVMetadataObject *);
+
+static void hook_photoCapture(AVCapturePhotoOutput *self, SEL _cmd, AVCapturePhotoSettings *settings, id<AVCapturePhotoCaptureDelegate> delegate)
+{
+    if(ForkCaptureOfOutput(self) == nil)
+    {
+        orig_photoCapture(self, _cmd, settings, delegate);
+        return;
+    }
+    ForkPhotoTake(self, settings, delegate);
+}
+
+static CGRect ForkRect(CGPoint a, CGPoint b)
+{
+    return CGRectMake(MIN(a.x, b.x), MIN(a.y, b.y), fabs(a.x - b.x), fabs(a.y - b.y));
+}
+
+static CGPoint hook_layerToCamera(AVCaptureVideoPreviewLayer *self, SEL _cmd, CGPoint point)
+{
+    ForkCaptureState *state = ForkCaptureOfLayer(self);
+    return state != nil ? [state cameraPoint:point on:self] : orig_layerToCamera(self, _cmd, point);
+}
+
+static CGPoint hook_cameraToLayer(AVCaptureVideoPreviewLayer *self, SEL _cmd, CGPoint point)
+{
+    ForkCaptureState *state = ForkCaptureOfLayer(self);
+    return state != nil ? [state layerPoint:point on:self] : orig_cameraToLayer(self, _cmd, point);
+}
+
+static CGRect hook_layerRectToOutput(AVCaptureVideoPreviewLayer *self, SEL _cmd, CGRect rect)
+{
+    ForkCaptureState *state = ForkCaptureOfLayer(self);
+    if(state == nil)
+    {
+        return orig_layerRectToOutput(self, _cmd, rect);
+    }
+    return ForkRect([state cameraPoint:rect.origin on:self], [state cameraPoint:CGPointMake(CGRectGetMaxX(rect), CGRectGetMaxY(rect)) on:self]);
+}
+
+static CGRect hook_outputRectToLayer(AVCaptureVideoPreviewLayer *self, SEL _cmd, CGRect rect)
+{
+    ForkCaptureState *state = ForkCaptureOfLayer(self);
+    if(state == nil)
+    {
+        return orig_outputRectToLayer(self, _cmd, rect);
+    }
+    return ForkRect([state layerPoint:rect.origin on:self], [state layerPoint:CGPointMake(CGRectGetMaxX(rect), CGRectGetMaxY(rect)) on:self]);
+}
+
+static AVMetadataObject *hook_transformedObject(AVCaptureVideoPreviewLayer *self, SEL _cmd, AVMetadataObject *object)
+{
+    ForkCaptureState *state = ForkCaptureOfLayer(self);
+    AVMetadataObject *moved = state != nil ? ForkCodeMoved(object, ^CGPoint(CGPoint point) {
+        return [state layerPoint:point on:self];
+    }) : nil;
+    return moved ?: orig_transformedObject(self, _cmd, object);
+}
 
 static void (*orig_sessionStart)(AVCaptureSession *, SEL);
 static void (*orig_sessionStop)(AVCaptureSession *, SEL);
@@ -933,6 +1189,12 @@ void ForkCamGuestInit(void)
             return;
         }
         FORK_HOOK(session, @selector(startRunning), sessionStart);
+        FORK_HOOK(AVCapturePhotoOutput.class, @selector(capturePhotoWithSettings:delegate:), photoCapture);
+        FORK_HOOK(preview, @selector(captureDevicePointOfInterestForPoint:), layerToCamera);
+        FORK_HOOK(preview, @selector(pointForCaptureDevicePointOfInterest:), cameraToLayer);
+        FORK_HOOK(preview, @selector(metadataOutputRectOfInterestForRect:), layerRectToOutput);
+        FORK_HOOK(preview, @selector(rectForMetadataOutputRectOfInterest:), outputRectToLayer);
+        FORK_HOOK(preview, @selector(transformedMetadataObjectForMetadataObject:), transformedObject);
         
         NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
         [center addObserverForName:AVCaptureSessionWasInterruptedNotification object:nil queue:nil usingBlock:^(NSNotification *notification) {
