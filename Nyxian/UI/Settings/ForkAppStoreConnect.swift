@@ -21,8 +21,14 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.12.0
+ Fork doctoralvarez/Nyxian — version 1.13.0
  Changelog:
+  - 1.13.0 (2026-12-20 17:10 America/Mazatlan): version and build by themselves. Before Xcode → App Store
+    Connect (Subir a Connect too) ForkBuildNumbers.prepare moves the build past
+    what App Store Connect and earlier uploads have (and the version when Apple
+    closed it). Every upload is remembered, uploaded or not; when Xcode's log
+    says the build was already used or the version is closed, the numbers are
+    fixed and the upload is sent again once by itself.
   - 1.12.0 (2026-12-20 15:55 America/Mazatlan): Subir a Connect goes straight to Xcode → App Store Connect
     when Preflight finds no errors (its window only shows up when something
     must be fixed); the status follows from the start.
@@ -1610,17 +1616,23 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
         let name = app.projectConfig.displayName ?? (app.url as URL).lastPathComponent
         setStatus("Preflight of \(name): compiling it in Nyxian, then checking…", messages: [], follow: straightWhenClean)
         Task { @MainActor in
+            /* 1.13.0: an upload first moves the version / build past what Apple and earlier uploads used */
+            var numberNotes: [String] = []
+            if mode == .upload {
+                numberNotes = await ForkBuildNumbers.prepare(app)
+                if !numberNotes.isEmpty { self.setStatus("Preflight of \(name): numbers fixed, checking…", messages: numberNotes, follow: straightWhenClean) }
+            }
             let findings = await ForkPreflight.check(project: app, forXcode: true)
             let errors = findings.filter { $0.level == .error }.count
-            self.setStatus("Preflight of \(name): \(errors) error(s).", messages: [])
+            self.setStatus("Preflight of \(name): \(errors) error(s).", messages: numberNotes)
             /* 1.12.0: Subir a Connect: no errors, no window: straight to Xcode on Mac */
             if straightWhenClean, errors == 0, let mode {
-                self.sendToXcode(app, mode: mode)
+                self.sendToXcode(app, mode: mode, notes: numberNotes)
                 return
             }
             var action: (title: String, run: () -> Void)?
             if let mode {
-                action = (mode == .upload ? "Xcode → App Store Connect" : "Xcode Check (no upload)", { self.sendToXcode(app, mode: mode) })
+                action = (mode == .upload ? "Xcode → App Store Connect" : "Xcode Check (no upload)", { self.sendToXcode(app, mode: mode, notes: numberNotes) })
             }
             self.showPreflight(title: "Preflight · \(name)",
                                note: "The app and the widgets its Export embeds, as Xcode on the Mac will get them. Tap a finding with ⓘ to fix it in the project.",
@@ -1630,13 +1642,17 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
         }
     }
 
-    private func sendToXcode(_ app: NXProject, mode: ForkXcodeOnMac.Mode) {
+    /* 1.13.0: one automatic new try per app when Apple refuses the numbers */
+    private var retryNumbers: Set<String> = []
+
+    private func sendToXcode(_ app: NXProject, mode: ForkXcodeOnMac.Mode, notes: [String] = [], autoRetry: Bool = true) {
         let fresh = NXProject(url: app.url) ?? app
         let name = fresh.projectConfig.displayName ?? (fresh.url as URL).lastPathComponent
         let (version, build) = ForkPreflight.versions(fresh)
+        if autoRetry { retryNumbers.insert(fresh.projectConfig.bundleid ?? "") } else { retryNumbers.remove(fresh.projectConfig.bundleid ?? "") }
         busy = true
         pollTask?.cancel()
-        setStatus("\(name): starting…", messages: [], follow: true)
+        setStatus("\(name) \(version) (\(build)): starting…", messages: notes, follow: true)
         pollTask = Task { @MainActor in
             do {
                 let result = try await ForkXcodeOnMac.send(fresh, mode: mode) { text in
@@ -1776,10 +1792,28 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
         if result.ok && result.log != nil { messages.append("Full Xcode log: \(where_)") }
         func keep(_ waiting: Bool) { self.saveXcodeStatus(bundleID: bundleID, version: version, build: build, mode: mode, waitingForApple: waiting) }
         guard result.ok else {
+            /* 1.13.0: Apple refused the numbers (build already used / version closed): remember, fix, try once more */
+            if mode == .upload {
+                let logText = (result.log.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "") + "\n" + (result.issues + result.summary).joined(separator: "\n")
+                let problem = ForkBuildNumbers.problem(in: logText)
+                ForkBuildNumbers.record(bundleID: bundleID, version: version, build: build, problem: problem ?? "error")
+                if let problem, retryNumbers.remove(bundleID) != nil,
+                   let app = ForkXcodeOnMac.apps().first(where: { $0.projectConfig.bundleid == bundleID }) {
+                    let fixed = await ForkBuildNumbers.prepare(app)
+                    let (v2, b2) = ForkPreflight.versions(NXProject(url: app.url) ?? app)
+                    if v2 != version || b2 != build {
+                        let why = problem == "build" ? "Apple already had build \(build) of \(version)" : "Apple closed version \(version)"
+                        self.sendToXcode(app, mode: .upload, notes: ["↻ \(why): trying again as \(v2) (\(b2))."] + fixed, autoRetry: false)
+                        return
+                    }
+                }
+            }
             self.setStatus("\(name): ❌ Xcode stopped in \(["project": "the Xcode project", "archive": "the build", "upload": "signing / upload", "start": "the start"][result.stage] ?? result.stage).", messages: messages, follow: true)
             keep(false)
             return
         }
+        /* 1.13.0: remembered, so the next upload starts past it */
+        if mode == .upload { ForkBuildNumbers.record(bundleID: bundleID, version: version, build: build, problem: nil) }
         if mode == .check {
             self.setStatus("\(name): ✅ Xcode built the archive (not signed, not uploaded).", messages: messages, follow: true)
             keep(false)

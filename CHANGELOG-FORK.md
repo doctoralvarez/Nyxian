@@ -5,6 +5,18 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.22.0 — 2026-12-20 17:10 (America/Mazatlan)
+
+- **Version and build by themselves** for Xcode → App Store Connect (and Subir
+  a Connect): Nyxian remembers each upload of each app (version, build,
+  uploaded or why not). Before an upload the build moves past every build App
+  Store Connect has for that version and every earlier upload; if Apple
+  already approved that version, it moves to the next one (1.0 → 1.0.1).
+- If Xcode still says the build was already used (ITMS-90189) or the version
+  is closed (ITMS-90062 / 90186), the numbers are fixed and the upload is
+  sent again once, by itself.
+- Preflight shows the last upload and the last failed try.
+
 ## 2.21.1 — 2026-12-20 16:50 (America/Mazatlan)
 
 - Import App from Zip: when the zip's projects already exist they are replaced

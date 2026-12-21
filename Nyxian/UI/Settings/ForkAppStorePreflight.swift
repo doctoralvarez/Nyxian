@@ -21,8 +21,14 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.10.0
+ Fork doctoralvarez/Nyxian — version 1.11.0
  Changelog:
+  - 1.11.0 (2026-12-20 17:10 America/Mazatlan): ForkBuildNumbers: every upload of each app is remembered
+    (version, build, uploaded or why not). Before an upload the build goes past
+    every build App Store Connect has for that version and every earlier upload
+    of it; when Apple already approved that version (or closed its train) the
+    version goes to the next one (1.0 → 1.0.1). Xcode's "build already used" /
+    "version closed" errors are recognized from its log.
   - 1.10.0 (2026-12-20 15:55 America/Mazatlan): the Preflight window has its action (Xcode → App Store
     Connect) at the top too, so it is one tap without scrolling.
   - 1.9.0 (2026-12-17 21:10 America/Mazatlan): ForkTestFlight has what the new TestFlight Testers screen
@@ -289,6 +295,20 @@ enum ForkPreflight {
         if build.range(of: #"^\d+(\.\d+){0,2}$"#, options: .regularExpression) == nil {
             out.append(.init(level: .error, code: nil, title: "Build \"\(build)\"",
                              detail: "The build (CFBundleVersion) is up to three numbers with dots."))
+        }
+
+        // 1.11.0: the last uploads of this app, as Nyxian remembers them
+        if forXcode {
+            let f = DateFormatter(); f.dateStyle = .medium; f.timeStyle = .short
+            if let ok = ForkBuildNumbers.lastSuccess(bundleID) {
+                out.append(.init(level: .ok, code: nil, title: "Last upload: \(ok.version) (\(ok.build))",
+                                 detail: "Uploaded \(f.string(from: ok.date)). This one goes as \(version) (\(build))."))
+            }
+            if let bad = ForkBuildNumbers.lastFailure(bundleID), bad.date > (ForkBuildNumbers.lastSuccess(bundleID)?.date ?? .distantPast) {
+                let why = ["build": "Apple already had that build", "version": "Apple had closed that version"][bad.problem ?? ""] ?? "Xcode stopped"
+                out.append(.init(level: .info, code: nil, title: "Last try: \(bad.version) (\(bad.build)) did not go up",
+                                 detail: "\(f.string(from: bad.date)): \(why). The numbers are moved past it before each upload."))
+            }
         }
 
         // 1.8.0: the app compiles in Nyxian first, so an error in the code shows here, not after a trip to the Mac
@@ -1120,6 +1140,128 @@ enum ForkXcodeOnMac {
 // MARK: - TestFlight
 
 /// Internal group "Yo" with automatic distribution and you in it: each new build reaches TestFlight by itself
+// MARK: - 1.11.0: version and build numbers kept right by themselves
+
+/// Remembers every upload of each app (version, build, how it went) and, before
+/// a new upload, moves the build (and, when Apple closed the version, the
+/// version) past what App Store Connect and earlier uploads already used.
+enum ForkBuildNumbers {
+    struct Entry: Codable {
+        var version: String
+        var build: String
+        var date: Date
+        /// nil: uploaded; "build": Apple had that build; "version": Apple closed that version; else another error
+        var problem: String?
+    }
+
+    private static func key(_ bundleID: String) -> String { "fork.uploads." + bundleID }
+
+    static func history(_ bundleID: String) -> [Entry] {
+        guard let data = UserDefaults.standard.data(forKey: key(bundleID)) else { return [] }
+        return (try? JSONDecoder().decode([Entry].self, from: data)) ?? []
+    }
+
+    static func record(bundleID: String, version: String, build: String, problem: String?) {
+        guard !bundleID.isEmpty else { return }
+        var h = history(bundleID)
+        h.append(Entry(version: version, build: build, date: Date(), problem: problem))
+        if h.count > 40 { h.removeFirst(h.count - 40) }
+        if let data = try? JSONEncoder().encode(h) { UserDefaults.standard.set(data, forKey: key(bundleID)) }
+    }
+
+    static func lastSuccess(_ bundleID: String) -> Entry? { history(bundleID).last { $0.problem == nil } }
+    static func lastFailure(_ bundleID: String) -> Entry? { history(bundleID).last { $0.problem != nil } }
+
+    /// What Xcode's log says went wrong with the numbers: "build", "version" or nil
+    static func problem(in text: String) -> String? {
+        let t = text.lowercased()
+        if t.contains("itms-90062") || t.contains("itms-90186") || t.contains("is closed for new build")
+            || t.contains("higher version than that of the previously approved") || t.contains("train version") {
+            return "version"
+        }
+        if t.contains("itms-90189") || t.contains("redundant binary upload") || t.contains("has already been used")
+            || t.contains("must be higher than the previously uploaded") || t.contains("already uploaded a build with build number") {
+            return "build"
+        }
+        return nil
+    }
+
+    static func parts(_ s: String) -> [Int] { s.split(separator: ".").map { Int($0) ?? 0 } }
+    static func less(_ a: String, _ b: String) -> Bool {
+        let x = parts(a), y = parts(b)
+        for i in 0..<max(x.count, y.count) {
+            let p = i < x.count ? x[i] : 0, q = i < y.count ? y[i] : 0
+            if p != q { return p < q }
+        }
+        return false
+    }
+    /// 1.0 → 1.0.1, 1.2.3 → 1.2.4
+    static func nextVersion(_ v: String) -> String {
+        var p = parts(v)
+        while p.count < 3 { p.append(0) }
+        p[2] += 1
+        return p.map(String.init).joined(separator: ".")
+    }
+
+    /// App Store versions Apple already approved or released: their trains take no more builds
+    private static let closedStates: Set<String> = ["READY_FOR_SALE", "READY_FOR_DISTRIBUTION", "PENDING_DEVELOPER_RELEASE", "PENDING_APPLE_RELEASE",
+                                                   "PROCESSING_FOR_APP_STORE", "PROCESSING_FOR_DISTRIBUTION", "REPLACED_WITH_NEW_VERSION",
+                                                   "DEVELOPER_REMOVED_FROM_SALE", "REMOVED_FROM_SALE"]
+
+    /// Before an upload: fixes Config/Project.plist so the version and build are new to Apple. Returns what it changed.
+    static func prepare(_ project: NXProject) async -> [String] {
+        let root = project.url as URL
+        let bundleID = project.projectConfig.bundleid ?? ""
+        let (version, build) = ForkPreflight.versions(project)
+        var newVersion = version
+        var notes: [String] = []
+        let past = history(bundleID)
+
+        var record: ForkASCAPI.App?
+        if ForkASCAccount.isConfigured { record = try? await ForkASCAPI.app(bundleID: bundleID) }
+
+        /* the version: higher than any Apple approved, not one whose train Apple closed */
+        var closed = past.filter { $0.problem == "version" }.map(\.version)
+        if let record,
+           let json = try? await ForkASCAPI.request("GET", "/v1/apps/\(record.id)/appStoreVersions?fields[appStoreVersions]=versionString,appStoreState&limit=200") {
+            for v in json["data"] as? [[String: Any]] ?? [] {
+                let a = v["attributes"] as? [String: Any] ?? [:]
+                if let s = a["versionString"] as? String, let state = a["appStoreState"] as? String, closedStates.contains(state) { closed.append(s) }
+            }
+        }
+        if let top = closed.max(by: { less($0, $1) }), !less(top, newVersion) {
+            newVersion = nextVersion(top)
+            notes.append("Version \(version) → \(newVersion): Apple already approved \(top) (ITMS-90062/90186), so the next upload needs a higher version.")
+        }
+
+        /* the build: past every build Apple has for this version and every earlier upload of it */
+        var used = past.filter { $0.version == newVersion && ($0.problem == nil || $0.problem == "build") }.map(\.build)
+        if let record {
+            let q = newVersion.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? newVersion
+            if let json = try? await ForkASCAPI.request("GET", "/v1/builds?filter[app]=\(record.id)&filter[preReleaseVersion.version]=\(q)&fields[builds]=version&limit=200") {
+                used += (json["data"] as? [[String: Any]] ?? []).compactMap { ($0["attributes"] as? [String: Any])?["version"] as? String }
+            }
+        }
+        var newBuild = build
+        if used.contains(build) || used.contains(where: { less(build, $0) }) {
+            newBuild = ForkPreflight.nextBuild(after: used, current: build)
+            let top = used.max(by: { less($0, $1) }) ?? build
+            notes.append("Build \(build) → \(newBuild): \(newVersion) already has build \(top) (in App Store Connect or uploaded before).")
+        }
+
+        if newVersion != version || newBuild != build {
+            let url = root.appendingPathComponent("Config/Project.plist")
+            var plist = ForkPreflight.readPlist(url)
+            plist["NXBundleShortVersion"] = newVersion
+            plist["NXBundleVersion"] = newBuild
+            do { try ForkPreflight.writePlist(plist, to: url) } catch {
+                return ["Could not change the version / build: \(error.localizedDescription)"]
+            }
+        }
+        return notes
+    }
+}
+
 enum ForkTestFlight {
     static let groupName = "Yo"
 
