@@ -1,5 +1,8 @@
-# Fork doctoralvarez/Nyxian — version 0.2.0
+# Fork doctoralvarez/Nyxian — version 0.3.0
 # Changelog:
+#  - 0.3.0 (2026-12-23 16:51 America/Mazatlan): "mac" also offers github-intel
+#    (macos-15-intel): GitHub's arm64 Macs were not handed out ("capacity
+#    constraints"); an Intel Mac cross-compiles for iOS arm64 the same way.
 #  - 0.2.0 (2026-12-23 16:14 America/Mazatlan): input "mac": auto (your Mac if
 #    online, else GitHub's Xcode 27 Mac), github-xcode27, or github-latest
 #    (GitHub's macos-latest, which GitHub hands out more readily).
@@ -22,7 +25,7 @@ on:
       mac:
         description: "Which Mac"
         type: choice
-        options: [auto, github-xcode27, github-latest]
+        options: [auto, github-xcode27, github-latest, github-intel]
         default: auto
 
 permissions:
@@ -51,6 +54,8 @@ jobs:
           choice='"xcode-27"'
           if [ "$MAC" = "github-latest" ]; then
             choice='"macos-latest"'
+          elif [ "$MAC" = "github-intel" ]; then
+            choice='"macos-15-intel"'
           elif [ "$MAC" = "github-xcode27" ]; then
             choice='"xcode-27"'
           elif [ "$WANT" = "self-hosted" ]; then
