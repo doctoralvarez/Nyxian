@@ -1,6 +1,6 @@
 # Fork doctoralvarez/Nyxian — version 0.3.0
 # Changelog:
-#  - 0.3.0 (2026-12-23 16:51 America/Mazatlan): "mac" also offers github-intel
+#  - 0.3.0 (2026-12-23 16:50 America/Mazatlan): "mac" also offers github-intel
 #    (macos-15-intel): GitHub's arm64 Macs were not handed out ("capacity
 #    constraints"); an Intel Mac cross-compiles for iOS arm64 the same way.
 #  - 0.2.0 (2026-12-23 16:14 America/Mazatlan): input "mac": auto (your Mac if
