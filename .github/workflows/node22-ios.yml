@@ -1,0 +1,98 @@
+# Fork doctoralvarez/Nyxian — version 0.1.0
+# Changelog:
+#  - 0.1.0 (2026-12-23 15:20 America/Mazatlan): option B, step 1: Node.js 22
+#    for iOS without JIT (tools/fork/build_node22_ios.sh, nodejs-mobile's
+#    update22-9-0 branch). Your Mac (runner "nyxian") if it is online, else
+#    GitHub's Xcode 27 Mac at once. The zip goes to the backup release
+#    "node-ios" and to the run's artifacts.
+name: Node 22 for iOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "nodejs-mobile branch"
+        default: "update22-9-0"
+      node_version:
+        description: "Node version (for npm and corepack)"
+        default: "22.9.0"
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: node22-ios
+  cancel-in-progress: false
+
+jobs:
+  pick-runner:
+    name: Pick the Mac
+    runs-on: ubuntu-latest
+    outputs:
+      runs_on: ${{ steps.pick.outputs.runs_on }}
+    steps:
+      - id: pick
+        env:
+          WANT: ${{ vars.NYXIAN_RUNNER }}
+          STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          choice='"xcode-27"'
+          if [ "$WANT" = "self-hosted" ]; then
+            if [ -z "$STATUS_TOKEN" ]; then
+              choice='["self-hosted","nyxian"]'
+            else
+              online="error"
+              for attempt in 1 2 3; do
+                online=$(curl -fsS -H "Authorization: Bearer $STATUS_TOKEN" -H "Accept: application/vnd.github+json" \
+                  "https://api.github.com/repos/$REPO/actions/runners?per_page=100" \
+                  | jq '[.runners[] | select(.status == "online" or .busy == true) | select([.labels[].name | ascii_downcase] | index("nyxian"))] | length' || echo "error")
+                if [ "$online" = "error" ] || [ "$online" -gt 0 ]; then break; fi
+                sleep 10
+              done
+              if [ "$online" = "error" ] || [ "$online" -gt 0 ]; then
+                choice='["self-hosted","nyxian"]'
+              else
+                echo "::notice::Your Mac is off or asleep: GitHub's Mac builds Node 22"
+              fi
+            fi
+          fi
+          echo "runs_on=$choice" >> "$GITHUB_OUTPUT"
+          echo "Builds on: $choice"
+
+  build:
+    name: Build Node 22 for iOS
+    needs: pick-runner
+    runs-on: ${{ fromJSON(needs.pick-runner.outputs.runs_on) }}
+    timeout-minutes: 420
+    env:
+      BACKUP_REPO: ${{ vars.BACKUP_REPO || 'doctoralvarez/nyxian-sdk' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/fork
+
+      - name: Node 22 for iOS
+        env:
+          OUT_DIR: ${{ runner.temp }}/node22-out
+        run: bash tools/fork/build_node22_ios.sh "${{ github.event.inputs.branch || 'update22-9-0' }}" "${{ github.event.inputs.node_version || '22.9.0' }}"
+
+      - name: Save it in the backup (release node-ios)
+        env:
+          GH_TOKEN: ${{ secrets.SDK_REPO_TOKEN }}
+        run: |
+          ./tools/fork/backup_asset.sh save node-ios "node22-ios-${{ github.event.inputs.node_version || '22.9.0' }}-${GITHUB_SHA::7}.zip" "$RUNNER_TEMP/node22-out/node22-ios.zip" || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: node22-ios
+          path: ${{ runner.temp }}/node22-out/node22-ios.zip
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: node22-ios-log
+          path: ${{ runner.temp }}/node22-ios/build.log
+          if-no-files-found: ignore
