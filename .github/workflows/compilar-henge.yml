@@ -5,7 +5,7 @@ on:
   push:
     branches: [compilar-henge]
 permissions:
-  contents: read
+  contents: write # only for this one publication
   actions: read
 concurrency:
   group: compilar-henge
@@ -124,3 +124,13 @@ jobs:
           path: henge-ipa/out/Henge_*.ipa
           archive: false
           if-no-files-found: error
+      - name: Publish this build for SideStore (once)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          plist=henge-ipa/Henge/ios/Henge/Info.plist
+          v=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' $plist); b=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' $plist)
+          body=$(awk -v h="## $v ($b)" '$0==h{on=1;next} /^## /{on=0} on' henge-ipa/Henge/CHANGELOG.md)
+          json=$(V="$v" B="$b" BODY="$body" SHA="$GITHUB_SHA" /usr/bin/python3 -c 'import json,os;print(json.dumps({"tag_name":"henge-v%s-%s"%(os.environ["V"],os.environ["B"]),"target_commitish":os.environ["SHA"],"name":"Henge %s (%s), unofficial fork"%(os.environ["V"],os.environ["B"]),"body":os.environ["BODY"]+"\n\nSource: https://github.com/doctoralvarez/Henge"}))')
+          id=$(curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_REPOSITORY/releases" -d "$json" | /usr/bin/python3 -c 'import json,sys;print(json.load(sys.stdin)["id"])')
+          curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream" --data-binary @henge-ipa/out/Henge.ipa "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$id/assets?name=Henge.ipa" | /usr/bin/python3 -c 'import json,sys;a=json.load(sys.stdin);print(a["browser_download_url"],a["size"])'
