@@ -1,7 +1,7 @@
 #!/bin/bash
 # Fork doctoralvarez/Nyxian — version 0.2.0
 # Changelog:
-#  - 0.2.0 (2026-12-23 16:22 America/Mazatlan): host tools (node_js2c and its
+#  - 0.2.0 (2026-12-23 16:07 America/Mazatlan): host tools (node_js2c and its
 #    libraries) built for macOS, not iOS: common.gypi gets a _toolset=="host"
 #    override like V8's toolchain.gypi (an iOS node_js2c was killed on the Mac,
 #    Error 137 making node_javascript.cc).
