@@ -1,6 +1,10 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 0.1.0
+# Fork doctoralvarez/Nyxian — version 0.2.0
 # Changelog:
+#  - 0.2.0 (2026-12-23 16:22 America/Mazatlan): host tools (node_js2c and its
+#    libraries) built for macOS, not iOS: common.gypi gets a _toolset=="host"
+#    override like V8's toolchain.gypi (an iOS node_js2c was killed on the Mac,
+#    Error 137 making node_javascript.cc).
 #  - 0.1.0 (2026-12-23 15:20 America/Mazatlan): option B, step 1. Builds
 #    Node.js 22 for iOS (arm64 devices) from nodejs-mobile's update22-9-0
 #    branch (its port of Node 22.9.0, never released) WITHOUT JIT for now,
@@ -44,6 +48,28 @@ fi
 source "$WORK/venv/bin/activate"
 python -m pip install --quiet setuptools
 python --version
+
+echo ">>> patch: Mac host tools built for macOS"
+python - "$SRC/common.gypi" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+if "fork doctoralvarez/Nyxian: tools built to run on the Mac" not in s:
+    i = s.index("'IPHONEOS_DEPLOYMENT_TARGET': '14.0',     # -miphoneos-version-min=14.0")
+    tc = "        'target_conditions': [\n"
+    j = s.index(tc, i)
+    s = s[:j] + tc + """          # fork doctoralvarez/Nyxian: tools built to run on the Mac (node_js2c and its
+          # libraries) are Mac programs, not iOS ones (an iOS node_js2c was killed: Error 137)
+          ['_toolset=="host"', {
+            'xcode_settings': {
+              'SDKROOT': 'macosx',
+              'IPHONEOS_DEPLOYMENT_TARGET': '',
+              'MACOSX_DEPLOYMENT_TARGET': '11.0',
+            },
+          }],
+""" + s[j + len(tc):]
+    open(p, "w").write(s)
+PY
 
 echo ">>> building Node.js for iOS arm64 (this is the long part)"
 cd "$SRC"
