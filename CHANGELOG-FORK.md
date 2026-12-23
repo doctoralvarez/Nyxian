@@ -5,6 +5,18 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.27.0 — 2026-12-23 13:14 (America/Mazatlan)
+
+- **Copy the text of a terminal window** without screenshots (Shell, Python
+  and R consoles, any terminal window — Terminal.swift 1.13.0):
+  - **Copy All** copies everything the window has shown, scrollback
+    included: key bar's ⧉ key (next to paste), or right click (mouse) /
+    two-finger click (trackpad) on the window › Copy All.
+  - **Select Text…** opens the window's text as ordinary text, where a
+    mouse, trackpad or finger selects any part (drag, double click, ⌘A,
+    ⌘C), with Copy Selection, Copy All and Select All buttons: key bar's
+    I-beam key, or the same right-click menu (which also has Paste).
+
 ## 2.26.2 — 2026-12-21 08:35 (America/Mazatlan)
 
 - **Subir a Connect**: the App Store Connect window now scrolls all the way

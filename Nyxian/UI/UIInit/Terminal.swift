@@ -21,8 +21,14 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.12.0
+ Fork doctoralvarez/Nyxian — version 1.13.0
  Changelog:
+  - 1.13.0 (2026-12-23 13:14 America/Mazatlan): the window's text can be
+    copied without screenshots (Shell, Python and R consoles, any terminal
+    window): "Copy All" (key bar ⧉ key and right click / two-finger click)
+    copies everything the window has shown, scrollback included; "Select
+    Text…" (key bar I-beam key and the same menu) opens the text in a page
+    where a mouse, trackpad or finger selects it like any text (⌘A, ⌘C).
   - 1.12.0 (2026-11-19): a fourth kind of iOS build: R packages (CRAN) for R
     for iOS (input "rpkgs"; iosbuild r NAME…, install.packages() offers it).
   - 1.11.1 (2026-11-19): "Open New Window" after pip signs what pip just
@@ -222,6 +228,8 @@ import Security
         self.pasteConfiguration = UIPasteConfiguration(forAccepting: NSString.self)
         /* fork: a key bar whose keyboard button closes the keyboard */
         self.inputAccessoryView = ForkTerminalKeyBar(terminal: self)
+        /* fork: right click / two-finger click: Copy All, Select Text…, Paste */
+        forkSetupTextMenu()
         
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, previousTraitCollection: UITraitCollection) in
             guard self.traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) else { return }
@@ -456,6 +464,72 @@ import Security
         forkCloseWindow?()
     }
     
+    // MARK: fork — copy and select the window's text
+    
+    /// Everything the window has shown (scrollback included), without the empty lines at the end.
+    func forkAllText() -> String {
+        let data = getTerminal().getBufferAsData(kind: .active)
+        var text = String(decoding: data, as: UTF8.self)
+        while let last = text.last, last == "\n" || last == " " { text.removeLast() }
+        return text
+    }
+    
+    func forkCopyAll() {
+        let text = forkAllText()
+        UIPasteboard.general.string = text
+        let lines = text.isEmpty ? 0 : text.split(separator: "\n", omittingEmptySubsequences: false).count
+        forkShowNotice(lines == 1 ? "Copied 1 line" : "Copied \(lines) lines")
+    }
+    
+    func forkShowTextSelection() {
+        guard let root = window?.rootViewController else { return }
+        var top = root
+        while let shown = top.presentedViewController, !shown.isBeingDismissed { top = shown }
+        _ = resignFirstResponder()
+        let page = ForkTerminalTextViewController(text: forkAllText(), fontSize: font.pointSize)
+        let navigation = UINavigationController(rootViewController: page)
+        navigation.modalPresentationStyle = .formSheet
+        if NXForkIsPadLayout() { navigation.preferredContentSize = CGSize(width: 900, height: 700) }
+        top.present(navigation, animated: true)
+    }
+    
+    /// A small notice over the terminal that fades away.
+    private func forkShowNotice(_ message: String) {
+        guard let host = superview else { return }
+        let label = UILabel()
+        label.text = "  \(message)  "
+        label.font = UIFont.systemFont(ofSize: 14, weight: .semibold)
+        label.textColor = .white
+        label.backgroundColor = UIColor.black.withAlphaComponent(0.75)
+        label.layer.cornerRadius = 10
+        label.layer.masksToBounds = true
+        label.translatesAutoresizingMaskIntoConstraints = false
+        host.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.centerXAnchor.constraint(equalTo: centerXAnchor),
+            label.topAnchor.constraint(equalTo: topAnchor, constant: 12),
+            label.heightAnchor.constraint(equalToConstant: 32)
+        ])
+        UIView.animate(withDuration: 0.3, delay: 1.4, options: []) { label.alpha = 0 } completion: { _ in label.removeFromSuperview() }
+    }
+    
+    /// Keeps the right-click menu's helper alive (UIEditMenuInteraction holds its delegate weakly).
+    private var forkMenuHelper: NSObject?
+    
+    /// Right click (mouse) or two-finger click (trackpad) shows Copy All, Select Text…, Paste.
+    private func forkSetupTextMenu() {
+        guard #available(iOS 16.0, *) else { return }
+        let helper = ForkTerminalTextMenu(terminal: self)
+        let interaction = UIEditMenuInteraction(delegate: helper)
+        addInteraction(interaction)
+        helper.interaction = interaction
+        forkMenuHelper = helper
+        let click = UITapGestureRecognizer(target: helper, action: #selector(ForkTerminalTextMenu.secondaryClick(_:)))
+        click.buttonMaskRequired = .secondary
+        click.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)]
+        addGestureRecognizer(click)
+    }
+    
     // MARK: fork — keyboard avoidance
     
     /// Bottom constraint of the terminal in its window (set by NXWindowSessionTerminal).
@@ -505,6 +579,110 @@ import Security
     }
 }
 
+// MARK: - Fork: the window's text, to copy or select
+
+/// Shows the right-click menu of a terminal window.
+@available(iOS 16.0, *)
+final class ForkTerminalTextMenu: NSObject, UIEditMenuInteractionDelegate {
+    private weak var terminal: TerminalViewObjC?
+    weak var interaction: UIEditMenuInteraction?
+    
+    init(terminal: TerminalViewObjC) {
+        self.terminal = terminal
+    }
+    
+    @objc func secondaryClick(_ gesture: UITapGestureRecognizer) {
+        guard let terminal, let interaction else { return }
+        let point = gesture.location(in: terminal)
+        interaction.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: point))
+    }
+    
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration, suggestedActions: [UIMenuElement]) -> UIMenu? {
+        guard terminal != nil else { return nil }
+        return UIMenu(children: [
+            UIAction(title: "Copy All", image: UIImage(systemName: "doc.on.doc")) { [weak terminal] _ in terminal?.forkCopyAll() },
+            UIAction(title: "Select Text…", image: UIImage(systemName: "character.cursor.ibeam")) { [weak terminal] _ in terminal?.forkShowTextSelection() },
+            UIAction(title: "Paste", image: UIImage(systemName: "doc.on.clipboard")) { [weak terminal] _ in terminal?.forkPasteFromClipboard() }
+        ])
+    }
+}
+
+/// The window's text as ordinary text: a mouse, trackpad or finger selects it (⌘A, ⌘C work).
+final class ForkTerminalTextViewController: UIViewController, UITextViewDelegate {
+    private let text: String
+    private let fontSize: CGFloat
+    private let textView = UITextView()
+    private var copySelection: UIBarButtonItem?
+    
+    init(text: String, fontSize: CGFloat) {
+        self.text = text
+        self.fontSize = fontSize
+        super.init(nibName: nil, bundle: nil)
+    }
+    
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "Select Text"
+        view.backgroundColor = .systemBackground
+        textView.text = text.isEmpty ? "" : text
+        textView.font = UIFont.monospacedSystemFont(ofSize: max(11, fontSize), weight: .regular)
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.alwaysBounceVertical = true
+        textView.dataDetectorTypes = []
+        textView.textContainerInset = UIEdgeInsets(top: 12, left: 10, bottom: 12, right: 10)
+        textView.delegate = self
+        textView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(textView)
+        NSLayoutConstraint.activate([
+            textView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            textView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            textView.topAnchor.constraint(equalTo: view.topAnchor),
+            textView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
+        navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in
+            self?.dismiss(animated: true)
+        })
+        let selection = UIBarButtonItem(title: "Copy Selection", primaryAction: UIAction { [weak self] _ in
+            self?.copySelected()
+        })
+        selection.isEnabled = false
+        copySelection = selection
+        let all = UIBarButtonItem(title: "Copy All", primaryAction: UIAction { [weak self] _ in
+            guard let self else { return }
+            UIPasteboard.general.string = self.text
+            self.title = "Copied All"
+        })
+        let selectAll = UIBarButtonItem(title: "Select All", primaryAction: UIAction { [weak self] _ in
+            guard let self else { return }
+            self.textView.becomeFirstResponder()
+            self.textView.selectedRange = NSRange(location: 0, length: (self.textView.text as NSString).length)
+        })
+        navigationItem.rightBarButtonItems = [all, selection, selectAll]
+    }
+    
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        /* start at the end, where the latest output is */
+        let length = (textView.text as NSString).length
+        if length > 0 { textView.scrollRangeToVisible(NSRange(location: length - 1, length: 1)) }
+    }
+    
+    func textViewDidChangeSelection(_ textView: UITextView) {
+        copySelection?.isEnabled = textView.selectedRange.length > 0
+        if title != "Select Text" { title = "Select Text" }
+    }
+    
+    private func copySelected() {
+        let range = textView.selectedRange
+        guard range.length > 0 else { return }
+        UIPasteboard.general.string = (textView.text as NSString).substring(with: range)
+        title = "Copied Selection"
+    }
+}
+
 // MARK: - Fork: key bar above the keyboard
 
 /// A slide that starts on a key scrolls the bar (a plain UIScrollView leaves a touch on a button to it).
@@ -549,6 +727,8 @@ final class ForkTerminalKeyBar: UIInputView {
             ],
             [
                 (nil, "doc.on.clipboard", .paste),
+                (nil, "doc.on.doc", .action { [weak terminal] in terminal?.forkCopyAll() }),
+                (nil, "character.cursor.ibeam", .action { [weak terminal] in terminal?.forkShowTextSelection() }),
                 ("clear", nil, .bytes([0x0c])),
                 (nil, "chevron.up.2", .action { [weak terminal] in terminal?.forkScrollPage(up: true) }),
                 (nil, "chevron.down.2", .action { [weak terminal] in terminal?.forkScrollPage(up: false) }),
