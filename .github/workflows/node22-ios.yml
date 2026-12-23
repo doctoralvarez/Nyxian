@@ -1,5 +1,8 @@
-# Fork doctoralvarez/Nyxian — version 0.1.0
+# Fork doctoralvarez/Nyxian — version 0.2.0
 # Changelog:
+#  - 0.2.0 (2026-12-23 16:16 America/Mazatlan): input "mac": auto (your Mac if
+#    online, else GitHub's Xcode 27 Mac), github-xcode27, or github-latest
+#    (GitHub's macos-latest, which GitHub hands out more readily).
 #  - 0.1.0 (2026-12-23 15:20 America/Mazatlan): option B, step 1: Node.js 22
 #    for iOS without JIT (tools/fork/build_node22_ios.sh, nodejs-mobile's
 #    update22-9-0 branch). Your Mac (runner "nyxian") if it is online, else
@@ -16,6 +19,11 @@ on:
       node_version:
         description: "Node version (for npm and corepack)"
         default: "22.9.0"
+      mac:
+        description: "Which Mac"
+        type: choice
+        options: [auto, github-xcode27, github-latest]
+        default: auto
 
 permissions:
   contents: write
@@ -38,9 +46,14 @@ jobs:
           STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          MAC: ${{ github.event.inputs.mac || 'auto' }}
         run: |
           choice='"xcode-27"'
-          if [ "$WANT" = "self-hosted" ]; then
+          if [ "$MAC" = "github-latest" ]; then
+            choice='"macos-latest"'
+          elif [ "$MAC" = "github-xcode27" ]; then
+            choice='"xcode-27"'
+          elif [ "$WANT" = "self-hosted" ]; then
             if [ -z "$STATUS_TOKEN" ]; then
               choice='["self-hosted","nyxian"]'
             else
