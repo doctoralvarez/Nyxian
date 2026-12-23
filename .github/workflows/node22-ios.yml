@@ -1,6 +1,6 @@
 # Fork doctoralvarez/Nyxian — version 0.2.0
 # Changelog:
-#  - 0.2.0 (2026-12-23 16:16 America/Mazatlan): input "mac": auto (your Mac if
+#  - 0.2.0 (2026-12-23 16:14 America/Mazatlan): input "mac": auto (your Mac if
 #    online, else GitHub's Xcode 27 Mac), github-xcode27, or github-latest
 #    (GitHub's macos-latest, which GitHub hands out more readily).
 #  - 0.1.0 (2026-12-23 15:20 America/Mazatlan): option B, step 1: Node.js 22
