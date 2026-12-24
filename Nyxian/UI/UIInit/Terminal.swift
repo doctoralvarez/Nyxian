@@ -21,8 +21,14 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.13.0
+ Fork doctoralvarez/Nyxian — version 1.14.0
  Changelog:
+  - 1.14.0 (2026-12-24 16:33 America/Mazatlan): clang, cc, c++ in Nyxian Shell
+    (ESC ] 7770 ; nyxian-cc ; request BEL): the shell writes the arguments to a
+    request file and Nyxian runs them with the compiler it builds apps with
+    (CoreCompiler, in this process), then writes what it printed and the exit
+    status next to the request. A program, .dylib or .node it links gets
+    Nyxian's signature, so it can be run or loaded. Needs proper testing.
   - 1.13.0 (2026-12-23 13:14 America/Mazatlan): the window's text can be
     copied without screenshots (Shell, Python and R consoles, any terminal
     window): "Copy All" (key bar ⧉ key and right click / two-finger click)
@@ -103,6 +109,7 @@
 import SwiftTerm
 import UIKit
 import Security
+import MobileDevelopmentKit
 
 @objc protocol TerminalViewDelegateObjC: AnyObject {
     @objc optional func sizeChanged(source: TerminalView, newCols: Int, newRows: Int)
@@ -200,6 +207,8 @@ import Security
             let builds = TerminalViewObjC.forkTakeRequests(TerminalViewObjC.buildStart, from: &data)
             /* fork: pip installed something: offer a fresh window to import it */
             let installed = TerminalViewObjC.forkTakeRequests(TerminalViewObjC.installedStart, from: &data)
+            /* fork 1.14: clang / cc / c++ in the shell: compiled here, the shell waits for the result file */
+            for request in TerminalViewObjC.forkTakeRequests(ForkShellClang.start, from: &data) { ForkShellClang.run(requestPath: request) }
             
             DispatchQueue.main.async {
                 if !data.isEmpty { self.feed(byteArray: ArraySlice<UInt8>(data)) }
@@ -1144,3 +1153,113 @@ enum ForkWheelBuilder {
     }
 }
 
+
+
+// MARK: fork 1.14 — clang / cc / c++ in Nyxian Shell
+
+/// Runs a compile the shell asked for with CoreCompiler (the compiler Nyxian builds apps with), in this process:
+/// the shell's own process cannot load it. The shell writes REQUEST (JSON: args, cwd, cxx) and waits for
+/// REQUEST.done (exit status); REQUEST.out holds the diagnostics. Needs proper testing.
+enum ForkShellClang {
+    static let start = Array("\u{1b}]7770;nyxian-cc;".utf8)
+    private static let queue = DispatchQueue(label: "nyxian.shell.clang", qos: .userInitiated, attributes: .concurrent)
+
+    private typealias DriverCreate = @convention(c) (CFAllocator?, CFArray, UInt8) -> Unmanaged<AnyObject>?
+    private typealias DriverCreateJobs = @convention(c) (CFAllocator?, AnyObject) -> Unmanaged<CFArray>?
+
+    private static func symbol<T>(_ name: String, as: T.Type) -> T? {
+        guard let pointer = dlsym(UnsafeMutableRawPointer(bitPattern: -2), name) else { return nil }  // RTLD_DEFAULT
+        return unsafeBitCast(pointer, to: T.self)
+    }
+
+    static func run(requestPath: String) {
+        queue.async {
+            let request = URL(fileURLWithPath: requestPath)
+            var output = ""
+            var status = 1
+            defer {
+                try? output.write(to: URL(fileURLWithPath: requestPath + ".out"), atomically: true, encoding: .utf8)
+                try? "\(status)".write(to: URL(fileURLWithPath: requestPath + ".done"), atomically: true, encoding: .utf8)
+            }
+            guard let data = try? Data(contentsOf: request),
+                  let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  let userArgs = json["args"] as? [String] else {
+                output = "clang: Nyxian could not read the request\n"
+                return
+            }
+            let cwd = json["cwd"] as? String ?? NSHomeDirectory()
+            guard let create = symbol("CCDriverCreate", as: DriverCreate.self),
+                  let createJobs = symbol("CCDriverCreateJobs", as: DriverCreateJobs.self) else {
+                output = "clang: the compiler is not in this build of Nyxian\n"
+                return
+            }
+            NXBootstrap.shared().waitTillDone()
+            let root = NXBootstrap.shared().rootURL
+            var args: [String] = []
+            if json["cxx"] as? Bool == true { args.append("--driver-mode=g++") }
+            if !userArgs.contains("-target"), !userArgs.contains(where: { $0.hasPrefix("--target=") }) {
+                args += ["-target", "arm64-apple-ios16.0"]
+            }
+            if !userArgs.contains("-isysroot") { args += ["-isysroot", NXBootstrap.shared().sdkURL.path] }
+            if !userArgs.contains("-resource-dir") { args += ["-resource-dir", root.appendingPathComponent("Include").path] }
+            args += ["-L" + root.appendingPathComponent("lib").path, "-working-directory", cwd]
+            args += userArgs
+
+            guard let driver = create(kCFAllocatorDefault, args as CFArray, 0)?.takeRetainedValue() else {
+                output = "clang: the arguments were not understood\n"
+                return
+            }
+            guard let jobs = (createJobs(kCFAllocatorDefault, driver)?.takeRetainedValue() as NSArray?) as? [MDKJob] else {
+                output = "clang: nothing to do (check the arguments)\n"
+                return
+            }
+            var ok = true
+            for job in jobs {
+                var diagnostics: NSArray?
+                var mainSource: NSString?
+                let done = job.execute(withOutDiagnostics: &diagnostics, withOutMainSource: &mainSource)
+                for case let diagnostic as MDKDiagnostic in (diagnostics as? [Any]) ?? [] {
+                    output += describe(diagnostic, cwd: cwd)
+                }
+                if !done { ok = false; break }
+            }
+            if ok { sign(outputOf: userArgs, cwd: cwd) }
+            status = ok ? 0 : 1
+        }
+    }
+
+    private static func describe(_ diagnostic: MDKDiagnostic, cwd: String) -> String {
+        let level: String
+        switch diagnostic.level {
+        case .note: level = "note"
+        case .remark: level = "remark"
+        case .warning: level = "warning"
+        case .error: level = "error"
+        case .fatal: level = "fatal error"
+        default: level = "message"
+        }
+        var place = ""
+        if let location = diagnostic.fileSourceLocation, let file = location.fileURL {
+            var path = file.path
+            if path.hasPrefix(cwd + "/") { path = String(path.dropFirst(cwd.count + 1)) }
+            place = location.location.isValid ? "\(path):\(location.location.line):\(location.location.column): " : "\(path): "
+        }
+        return "\(place)\(level): \(diagnostic.message ?? "")\n"
+    }
+
+    /// A program, .dylib or .node that was linked needs Nyxian's signature to be run or loaded.
+    private static func sign(outputOf args: [String], cwd: String) {
+        if args.contains(where: { ["-c", "-S", "-E", "-fsyntax-only", "-M", "-MM", "-emit-llvm"].contains($0) }) { return }
+        var path = "a.out"
+        if let index = args.firstIndex(of: "-o"), index + 1 < args.count { path = args[index + 1] }
+        else if let attached = args.first(where: { $0.hasPrefix("-o") && $0.count > 2 }) { path = String(attached.dropFirst(2)) }
+        let url = path.hasPrefix("/") ? URL(fileURLWithPath: path) : URL(fileURLWithPath: cwd).appendingPathComponent(path)
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return }
+        let magic = handle.readData(ofLength: 4)
+        try? handle.close()
+        guard magic.count == 4, [Data([0xcf, 0xfa, 0xed, 0xfe]), Data([0xca, 0xfe, 0xba, 0xbe])].contains(magic) else { return }
+        if LCUtils.signMachOWithoutPatch(at: url) {
+            _ = trust_nxt2_sign(url.path, [String: Any]() as CFDictionary, true, nil)
+        }
+    }
+}

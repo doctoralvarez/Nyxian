@@ -397,6 +397,15 @@ jobs:
           else
             echo "::warning::TypeScript could not be downloaded: .ts files will not run without JIT"
           fi
+          # 2.29.0: Node's C/C++ headers (node-headers.yml keeps them on nyxian-sdk) in node/include/node,
+          # for native modules compiled on the iPad (nyxian-gyp). Needs proper testing.
+          nv=$(cat "$work/node/VERSION" 2>/dev/null | tr -d 'v \n')
+          if [ -n "$nv" ] && gh release download node-ios -R doctoralvarez/nyxian-sdk -p "node-headers-$nv.tar.gz" -O "$work/headers.tgz" --clobber 2>/dev/null; then
+            tar -xzf "$work/headers.tgz" -C "$work/node" --strip-components=1 && rm -f "$work/headers.tgz"
+            echo "Node headers $nv: $(ls "$work/node/include/node" | wc -l | tr -d ' ') files in node/include/node"
+          else
+            echo "::warning::Node headers $nv not on nyxian-sdk (run the Node.js headers workflow): no native modules"
+          fi
           rm -f Shared/node-ios.zip
           (cd "$work" && zip -qry "$GITHUB_WORKSPACE/Shared/node-ios.zip" node)
           ls -la Shared/node-ios.zip

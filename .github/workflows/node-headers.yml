@@ -1,0 +1,30 @@
+# Fork doctoralvarez/Nyxian - version 1.0.0
+# Changelog:
+#  - 1.0.0 (2026-12-24 16:35 America/Mazatlan): Node.js's C/C++ headers (node, V8, libuv, OpenSSL,
+#    Node-API) for compiling native modules on the iPad (node-gyp's job): nodejs.org's headers
+#    tarball, kept on nyxian-sdk's node-ios release as node-headers-<version>.tar.gz, where
+#    build.yml takes it from. Runs on GitHub's Linux machines (no Mac needed).
+name: Node.js headers
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Node.js version
+        default: "22.9.0"
+
+jobs:
+  headers:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download and keep the headers
+        env:
+          GH_TOKEN: ${{ secrets.SDK_REPO_TOKEN }}
+          V: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "node-headers-$V.tar.gz" "https://nodejs.org/dist/v$V/node-v$V-headers.tar.gz"
+          curl -fsSL "https://nodejs.org/dist/v$V/SHASUMS256.txt" | grep " node-v$V-headers.tar.gz$" | awk '{print $1"  node-headers-'"$V"'.tar.gz"}' | sha256sum -c -
+          tar -tzf "node-headers-$V.tar.gz" | grep -q "include/node/node_api.h"
+          gh release upload node-ios "node-headers-$V.tar.gz" -R doctoralvarez/nyxian-sdk --clobber
+          ls -la "node-headers-$V.tar.gz"

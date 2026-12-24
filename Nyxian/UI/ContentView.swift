@@ -6179,6 +6179,102 @@ def b_iosbuild(args, inp, out, err):
     return 0
 
 
+# clang / cc / c++: Nyxian compiles (CoreCompiler, the compiler it builds apps with) and this waits for the result
+_CC_VALUE_OPTIONS = {"-o", "-I", "-L", "-F", "-include", "-isystem", "-iquote", "-idirafter", "-MF", "-MT", "-MQ",
+                     "-x", "-arch", "-target", "-isysroot", "-resource-dir", "-Xlinker", "-Xclang", "-Xpreprocessor",
+                     "-install_name", "-framework", "-l", "-D", "-U", "-std", "-mllvm", "-working-directory"}
+_CC_PATH_OPTIONS = {"-o", "-I", "-L", "-F", "-include", "-isystem", "-iquote", "-idirafter", "-MF", "-isysroot",
+                    "-resource-dir"}
+
+
+def _cc_absolute(args, cwd):
+    """Paths in the arguments made absolute: Nyxian compiles in its own process, not in this folder."""
+    result, i = [], 0
+    while i < len(args):
+        a = args[i]
+        if a in _CC_VALUE_OPTIONS and i + 1 < len(args):
+            value = args[i + 1]
+            if a in _CC_PATH_OPTIONS and not os.path.isabs(value):
+                value = os.path.join(cwd, value)
+            result += [a, value]
+            i += 2
+            continue
+        for prefix in ("-I", "-L", "-F", "-o"):
+            if a.startswith(prefix) and len(a) > len(prefix) and not a.startswith("-L-") and a[len(prefix)] != "=":
+                rest = a[len(prefix):]
+                if prefix == "-o" or not rest.startswith("-"):
+                    a = prefix + (rest if os.path.isabs(rest) else os.path.join(cwd, rest))
+                break
+        else:
+            if not a.startswith("-") and not os.path.isabs(a):
+                a = os.path.join(cwd, a)
+        result.append(a)
+        i += 1
+    return result
+
+
+def cc_run(args, out, err, cxx=False):
+    """Compiles with Nyxian's compiler; returns the exit status. Also used by nyxian-gyp."""
+    import json
+    cwd = os.getcwd()
+    folder = os.path.join(os.environ.get("TMPDIR") or os.path.expanduser("~/tmp"), "nyxian-cc")
+    os.makedirs(folder, exist_ok=True)
+    request = os.path.join(folder, "%d-%d.json" % (os.getpid(), int(time.time() * 1000000)))
+    with open(request, "w") as f:
+        json.dump({"args": _cc_absolute(list(args), cwd), "cwd": cwd, "cxx": bool(cxx)}, f)
+    note = ("\x1b]7770;nyxian-cc;%s\x07" % request).encode("utf-8")
+    try:
+        tty = os.open("/dev/tty", os.O_WRONLY)
+        os.write(tty, note)
+        os.close(tty)
+    except OSError:
+        os.write(1, note)
+    done, deadline = request + ".done", time.time() + 3600
+    try:
+        while not os.path.exists(done):
+            if time.time() > deadline:
+                err.write("clang: Nyxian did not answer (is this a Nyxian Shell window?)\n")
+                return 1
+            time.sleep(0.05)
+        time.sleep(0.02)
+        with open(done) as f:
+            status = int((f.read().strip() or "1"))
+        try:
+            with open(request + ".out", errors="replace") as f:
+                text = f.read()
+            if text:
+                (err if status else out).write(text)
+        except OSError:
+            pass
+        return status
+    finally:
+        for path in (request, request + ".out", done):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+
+def b_cc(args, inp, out, err):
+    """clang / cc / gcc: C and Objective-C (and linking) with Nyxian's compiler."""
+    if not args or args[0] in ("-h", "--help"):
+        out.write("usage: clang [options] files...   (cc, gcc; c++, clang++, g++ for C++)\n"
+                  "  clang hello.c -o hello && ./hello\n"
+                  "  clang -shared -fPIC lib.c -o libx.dylib\n"
+                  "  c++ -bundle -undefined dynamic_lookup addon.cc -o addon.node\n"
+                  "Compiled by Nyxian for iOS arm64 (default -target arm64-apple-ios16.0, the iOS SDK Nyxian has);\n"
+                  "programs and libraries it links are signed so they can run or load.\n")
+        return 0
+    return cc_run(args, out, err, cxx=False)
+
+
+def b_cxx(args, inp, out, err):
+    """c++ / clang++ / g++: C++ with Nyxian's compiler (links libc++)."""
+    if not args or args[0] in ("-h", "--help"):
+        return b_cc(args, inp, out, err)
+    return cc_run(args, out, err, cxx=True)
+
+
 def b_pip(args, inp, out, err):
     python = sys.executable
     return None, [python, "-m", "nyxian_pip"] + args
@@ -6192,6 +6288,7 @@ BUILTINS = {
     "true": b_true, "false": b_false, "exit": b_exit, "jobs": b_jobs, "fg": b_fg, "bg": b_bg,
     "kill": b_kill, "help": b_help, "source": b_source, ".": b_source, "sh": b_source, "bash": b_source,
     "jar": b_jar, "iosbuild": b_iosbuild,
+    "clang": b_cc, "cc": b_cc, "gcc": b_cc, "clang++": b_cxx, "c++": b_cxx, "g++": b_cxx,
 }
 # changing the shell itself: never in a pipe's thread or the background
 _SHELL_STATE = {"cd", "export", "unset", "exit", "fg", "bg", "jobs", "kill", "history", "clear", "source", ".", "sh", "bash"}
