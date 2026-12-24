@@ -33,6 +33,22 @@ jobs:
           command -v brew || { echo "::error::Homebrew is missing"; exit 1; }
           xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain || true
           mkdir -p henge-ipa/out; rm -f henge-ipa/out/*
+          # What was compiled before stays on this Mac and comes back: ccache for the engine and the installer, and Xcode's
+          # build folder with its compilation cache for the app. Outside the checkout, which starts clean every time.
+          keep="$HOME/Library/Caches/henge-build"
+          mkdir -p "$keep"
+          {
+            echo "CCACHE_DIR=$keep/ccache"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "CCACHE_NOHASHDIR=1"
+            echo "CCACHE_SLOPPINESS=time_macros,include_file_mtime,include_file_ctime"
+            echo "CCACHE_MAXSIZE=5G"
+            echo "HENGE_DERIVED_DATA=$keep/DerivedData"
+            echo "HENGE_XCODE_CAS=$keep/xcode-cas"
+          } >> "$GITHUB_ENV"
+          # For compilar.sh, which builds here without internet: where this runner keeps everything.
+          echo "$GITHUB_WORKSPACE" > "$keep/workspace.txt"
+          df -h "$HOME" | tail -1; du -sh "$keep" 2>/dev/null || true
       - name: Check out Henge
         uses: actions/checkout@v4
         with:
@@ -56,7 +72,8 @@ jobs:
           clean: false
       - name: Install build tools
         run: |
-          for t in xcodegen meson ninja pkg-config; do command -v $t >/dev/null || brew install $t; done
+          for t in xcodegen meson ninja pkg-config ccache; do command -v $t >/dev/null || brew install $t; done
+          ccache -z
           command -v rustup >/dev/null || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path
           export PATH="$HOME/.cargo/bin:$PATH"
           rustup target add aarch64-apple-ios
@@ -111,6 +128,10 @@ jobs:
       - name: Package Henge.ipa
         working-directory: henge-ipa/Henge
         run: zsh ios/scripts/package_ipa.sh
+      - name: How much came from the caches
+        if: always()
+        run: ccache -s || true
+
       - name: Show the build log if packaging failed
         if: failure()
         run: grep -nE -B12 -A6 "error:" henge-ipa/Henge/ios/build/DerivedData.buildlog | cut -c1-600 | tail -150 || true
