@@ -5,6 +5,21 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.28.1 — 2026-12-24 11:52 (America/Mazatlan)
+
+- Node.js 22 without JIT, after testing on the iPad (npm, require, node --test,
+  --env-file and servers worked; three things needed WebAssembly):
+  - **fetch()** works again: it goes over node:http / node:https (redirects,
+    gzip/br/deflate, AbortSignal) and answers with the real Response. Before,
+    just touching fetch or Response ended the process (undici's HTTP parser
+    llhttp is WebAssembly).
+  - **TypeScript**: `node file.ts` (with or without --experimental-strip-types)
+    runs with TypeScript's transpileModule instead of amaro (WebAssembly).
+  - No more "Warning: disabling flag --expose_wasm" on every command.
+  - Still missing without JIT: WebSocket (built-in) and WebAssembly itself
+    (`npm i ws` gives a WebSocket client meanwhile).
+  node launcher 1.1.0 and node_nojit_preload.js 1.0.0. Needs proper testing.
+
 ## 2.28.0 — 2026-12-24 09:04 (America/Mazatlan)
 
 - **Node.js 22.9.0** in Nyxian (was 18.20.4), still without JIT: `node`,

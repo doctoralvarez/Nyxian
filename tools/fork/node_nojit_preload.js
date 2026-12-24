@@ -1,0 +1,120 @@
+'use strict';
+// Fork doctoralvarez/Nyxian - version 1.0.0
+// Changelog:
+//  - 1.0.0 (2026-12-24 11:52 America/Mazatlan): Node 22 without JIT has no
+//    WebAssembly, and three built-in parts need it: undici (fetch, WebSocket:
+//    its HTTP parser llhttp is WebAssembly; just touching fetch or Response
+//    loaded it and its failed compile ended the process) and amaro (the
+//    TypeScript stripper behind --experimental-strip-types). Loaded by the
+//    node launcher with --require only when WebAssembly is missing:
+//      1. that one failed compile of llhttp no longer ends the process
+//         (Request, Response, Headers, FormData, Blob keep working);
+//      2. fetch() goes over node:http / node:https (redirects, gzip/br/deflate,
+//         AbortSignal), answering with the real Response class;
+//      3. .ts/.cts files run with TypeScript's transpileModule (types removed,
+//         as --experimental-strip-types does), with or without that flag.
+//    With JIT (WebAssembly present) nothing here is loaded. Needs proper testing.
+
+if (typeof WebAssembly === 'undefined') {
+    // 1. undici compiles llhttp when it is first loaded; without WebAssembly that
+    //    promise rejects and, unhandled, ends the process. Only that one is ignored.
+    const isLlhttp = (e) => e && e.name === 'ReferenceError' && /WebAssembly/.test(String(e.message)) &&
+        /llhttp/.test(String(e.stack));
+    process.on('unhandledRejection', function nyxianNoJitRejection(e) {
+        if (isLlhttp(e)) return;
+        // someone else listens: let them decide, as Node does
+        if (process.listenerCount('unhandledRejection') > 1) return;
+        throw e;
+    });
+
+    // 2. fetch over node:http / node:https
+    const nodeFetch = async function fetch(input, init) {
+        const http = require('node:http');
+        const https = require('node:https');
+        const zlib = require('node:zlib');
+        const { Readable } = require('node:stream');
+        let request = new Request(input, init);
+        const signal = request.signal;
+        const redirectMode = request.redirect;
+        let url = new URL(request.url);
+        let method = request.method;
+        let body = method === 'GET' || method === 'HEAD' ? null : Buffer.from(await request.arrayBuffer());
+        let headers = Object.fromEntries(request.headers);
+        let redirected = false;
+        for (let hops = 0; ; hops++) {
+            if (signal && signal.aborted) throw signal.reason || new DOMException('This operation was aborted', 'AbortError');
+            if (url.protocol === 'data:') return new Response(await (await new Response(decodeURIComponent(url.pathname)).blob()));
+            if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new TypeError('fetch failed: unsupported protocol ' + url.protocol);
+            const lib = url.protocol === 'https:' ? https : http;
+            if (!Object.keys(headers).some((k) => k.toLowerCase() === 'accept-encoding')) headers['accept-encoding'] = 'gzip, deflate, br';
+            if (!Object.keys(headers).some((k) => k.toLowerCase() === 'user-agent')) headers['user-agent'] = 'node';
+            if (!Object.keys(headers).some((k) => k.toLowerCase() === 'accept')) headers['accept'] = '*/*';
+            const res = await new Promise((resolve, reject) => {
+                const req = lib.request(url, { method, headers, signal }, resolve);
+                req.on('error', (err) => {
+                    const e = new TypeError('fetch failed');
+                    e.cause = err;
+                    reject(err && err.name === 'AbortError' ? err : e);
+                });
+                if (body && body.length) req.write(body);
+                req.end();
+            });
+            const status = res.statusCode;
+            if ([301, 302, 303, 307, 308].includes(status) && res.headers.location && redirectMode !== 'manual') {
+                res.resume();
+                if (redirectMode === 'error') throw new TypeError('fetch failed: redirect');
+                if (hops >= 20) throw new TypeError('fetch failed: too many redirects');
+                url = new URL(res.headers.location, url);
+                redirected = true;
+                if (status === 303 || ((status === 301 || status === 302) && method === 'POST')) {
+                    method = 'GET';
+                    body = null;
+                    for (const k of Object.keys(headers)) if (/^content-/i.test(k)) delete headers[k];
+                }
+                continue;
+            }
+            const outHeaders = new Headers();
+            for (let i = 0; i < res.rawHeaders.length; i += 2) outHeaders.append(res.rawHeaders[i], res.rawHeaders[i + 1]);
+            let stream = res;
+            const enc = String(res.headers['content-encoding'] || '').trim().toLowerCase();
+            if (enc === 'gzip' || enc === 'x-gzip') stream = res.pipe(zlib.createGunzip());
+            else if (enc === 'deflate') stream = res.pipe(zlib.createInflate());
+            else if (enc === 'br') stream = res.pipe(zlib.createBrotliDecompress());
+            const nullBody = method === 'HEAD' || [101, 204, 205, 304].includes(status);
+            if (nullBody) res.resume();
+            const response = new Response(nullBody ? null : Readable.toWeb(stream), {
+                status, statusText: res.statusMessage || '', headers: outHeaders
+            });
+            Object.defineProperty(response, 'url', { value: url.href, enumerable: true });
+            Object.defineProperty(response, 'redirected', { value: redirected, enumerable: true });
+            return response;
+        }
+    };
+    Object.defineProperty(globalThis, 'fetch', { value: nodeFetch, writable: true, configurable: true, enumerable: true });
+
+    // 3. TypeScript without amaro: TypeScript's own transpileModule (pure JavaScript)
+    const path = require('node:path');
+    const fs = require('node:fs');
+    const tsPath = path.join(__dirname, 'typescript.js');
+    if (fs.existsSync(tsPath)) {
+        const Module = require('node:module');
+        let ts = null;
+        const compileTs = function (module, filename) {
+            ts = ts || require(tsPath);
+            const source = fs.readFileSync(filename, 'utf8');
+            const out = ts.transpileModule(source, {
+                fileName: filename,
+                compilerOptions: {
+                    module: ts.ModuleKind.CommonJS,
+                    target: ts.ScriptTarget.ES2022,
+                    esModuleInterop: true,
+                    inlineSourceMap: true,
+                    verbatimModuleSyntax: false
+                }
+            });
+            module._compile(out.outputText, filename);
+        };
+        Module._extensions['.ts'] = compileTs;
+        Module._extensions['.cts'] = compileTs;
+    }
+}

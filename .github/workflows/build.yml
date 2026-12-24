@@ -344,6 +344,24 @@ jobs:
           gh release download node-ios -R doctoralvarez/nyxian-sdk -p "$NODE22_ASSET" -O Shared/node-ios.zip --clobber
           unzip -l Shared/node-ios.zip | grep -q ' node/lib/NodeMobile$' && unzip -l Shared/node-ios.zip | grep -q ' node/bin/node$'
           echo "Node.js $(unzip -p Shared/node-ios.zip node/VERSION) · npm $(unzip -p Shared/node-ios.zip node/NPM_VERSION)"
+          # 2.28.1: without JIT, fetch and TypeScript need help (no WebAssembly): the launcher (1.1.0) loads
+          # lib/nyxian/node_nojit_preload.js; TypeScript's typescript.js does what amaro (WebAssembly) did
+          work="$RUNNER_TEMP/node22-repack"; rm -rf "$work"; mkdir -p "$work"
+          unzip -q Shared/node-ios.zip -d "$work"
+          xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=16.0 -O2 \
+            -o "$work/node/bin/node" tools/fork/node_launcher.c
+          mkdir -p "$work/node/lib/nyxian"
+          cp tools/fork/node_nojit_preload.js "$work/node/lib/nyxian/"
+          if (cd "$work" && npm pack typescript@5 --silent > ts.txt 2>/dev/null && tar -xzf "$(tail -1 ts.txt)"); then
+            cp "$work/package/lib/typescript.js" "$work/node/lib/nyxian/typescript.js"
+            cp "$work/package/LICENSE.txt" "$work/node/lib/nyxian/typescript-LICENSE.txt"
+            echo "TypeScript $(node -p "require('$work/package/package.json').version") for .ts files"
+          else
+            echo "::warning::TypeScript could not be downloaded: .ts files will not run without JIT"
+          fi
+          rm -f Shared/node-ios.zip
+          (cd "$work" && zip -qry "$GITHUB_WORKSPACE/Shared/node-ios.zip" node)
+          ls -la Shared/node-ios.zip
 
       # fallback: Node 18 (nodejs-mobile, no JIT), npm and the node launcher: Shared/node-ios.zip
       - name: Restore Node.js runtime cache
