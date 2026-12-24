@@ -1,6 +1,9 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 0.4.0
+# Fork doctoralvarez/Nyxian — version 0.5.0
 # Changelog:
+#  - 0.5.0 (2026-12-24 00:59 America/Mazatlan): built without debug info
+#    (GCC_GENERATE_DEBUGGING_SYMBOLS NO in Release): V8's libraries reached
+#    8 GB and filled the Xcode 27 Mac's disk. Smaller objects also fit ccache.
 #  - 0.4.0 (2026-12-23 23:08 America/Mazatlan): Node 22 compiled whole (144
 #    min) and the NodeMobile link failed: 3 duplicate symbols of
 #    SetupIsolateDelegate (libv8_init vs libv8_snapshot). libv8_init and
@@ -79,6 +82,10 @@ if "fork doctoralvarez/Nyxian: tools built to run on the Mac" not in s:
             },
           }],
 """ + s[j + len(tc):]
+    open(p, "w").write(s)
+if "fork doctoralvarez/Nyxian: no debug info" not in s:
+    k = s.index("'GCC_OPTIMIZATION_LEVEL': '3', # stop gyp from defaulting to -Os")
+    s = s[:k] + "'GCC_GENERATE_DEBUGGING_SYMBOLS': 'NO',  # fork doctoralvarez/Nyxian: no debug info (V8 libraries of 8 GB filled the disk)\n          " + s[k:]
     open(p, "w").write(s)
 PY
 
