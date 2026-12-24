@@ -1,6 +1,9 @@
 /*
- Fork doctoralvarez/Nyxian — version 0.1.1
+ Fork doctoralvarez/Nyxian — version 0.1.2
  Changelog:
+  - 0.1.2 (2026-12-24 15:56 America/Mazatlan): NYXIAN_NO_SYSTEM_MACRO leaves
+    system() alone: Boost odeint (rstan) has members and calls named system
+    that the macro rewrote.
   - 0.1.1 (2026-11-19): the SDK's psort() is renamed (stats has its own).
   - 0.1.0 (2026-11-19): included first in every C/C++ file of R for iOS.
     iOS has no system() or popen() (an app runs no shell or other programs):
@@ -115,7 +118,9 @@ static inline int R_nyxian_pclose(FILE *f)
 }
 #endif
 
+#ifndef NYXIAN_NO_SYSTEM_MACRO
 #define system(cmd) R_nyxian_system(cmd)
+#endif
 #define popen(cmd, mode) R_nyxian_popen(cmd, mode)
 #define pclose(f) R_nyxian_pclose(f)
 

@@ -1,6 +1,13 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 0.11.0
+# Fork doctoralvarez/Nyxian — version 0.11.1
 # Changelog:
+#  - 0.11.1 (2026-12-24 15:56 America/Mazatlan): rstan: Boost odeint names
+#    members system, which nyxian_ios.h's system() macro rewrote (now off for
+#    rstan/rstanarm). rstanarm: its configure loaded the iOS copies of its
+#    dependencies (QuickJSR) on the Mac; it now installs into an empty folder,
+#    so R loads the Mac copies, and is moved into the iOS library after.
+#    StanHeaders' iOS library comes first when linking. ps also gets the macOS
+#    SDK's frameworks' headers (IOKit). Needs proper testing.
 #  - 0.11.0 (2026-12-24 15:49 America/Mazatlan): ps builds for iOS: processx
 #    (and so callr, pkgbuild and rstan) imports it, so without ps rstan could not
 #    even load on the iPad. iOS has libproc's functions but not its headers
@@ -319,24 +326,35 @@ ios_install() {  # pkg tarball
       if [ -d "$IOSLIB/RcppParallel" ]; then rm -rf "$T/RcppParallel-ios"; mv "$IOSLIB/RcppParallel" "$T/RcppParallel-ios"; fi
       mv="$T/Makevars-ios-$pkg"
       { cat "$MV"
-        echo "CPPFLAGS += -I$T/RcppParallel-ios/include -DRCPP_PARALLEL_USE_TBB=1 -DTBB_INTERFACE_NEW"
-        echo "LDFLAGS += -L$T/RcppParallel-ios/lib -ltbb -Wl,-rpath,@loader_path/../../RcppParallel/lib"
+        echo "CPPFLAGS += -I$T/RcppParallel-ios/include -DRCPP_PARALLEL_USE_TBB=1 -DTBB_INTERFACE_NEW -DNYXIAN_NO_SYSTEM_MACRO"
+        echo "LDFLAGS += -L$IOSLIB/StanHeaders/lib -L$T/RcppParallel-ios/lib -ltbb -Wl,-rpath,@loader_path/../../RcppParallel/lib"
       } > "$mv" ;;
     # headers iOS lacks (its libSystem has the functions): the macOS SDK's, after iOS's. Needs proper testing
     ps)
       mv="$T/Makevars-ios-ps"
-      { cat "$MV"; echo "CPPFLAGS += -idirafter $(xcrun --sdk macosx --show-sdk-path)/usr/include"; } > "$mv" ;;
+      { cat "$MV"; M=$(xcrun --sdk macosx --show-sdk-path); echo "CPPFLAGS += -idirafter $M/usr/include -iframework $M/System/Library/Frameworks"; } > "$mv" ;;
     xml2) envs+=("INCLUDE_DIR=$SDK/usr/include/libxml2" "LIB_DIR=$SDK/usr/lib") ;;
     stringi) cargs="--disable-pkg-config" ;;
     # its configure downloads Homebrew's Mac libuv (autobrew); the bundled one builds for iOS
     fs) envs+=("USE_BUNDLED_LIBUV=1") ;;
   esac
+  # rstanarm's configure loads its dependencies: from an empty folder R takes the Mac copies, not the iOS ones
+  local target="$IOSLIB"
+  if [ "$pkg" = rstanarm ]; then
+    target="$T/stage-ios"; rm -rf "$target"; mkdir -p "$target"
+    # --libs-only adds the libs to the copy already there (R code from the Mac install)
+    [ -d "$IOSLIB/$pkg" ] && cp -R "$IOSLIB/$pkg" "$target/$pkg"
+  fi
   env ${envs[@]+"${envs[@]}"} MAKEFLAGS="-j$JOBS" PATH="$T/bin:$PATH" PKG_CONFIG_LIBDIR="${PCDIRS:-$T/pkgconfig-none}" PKG_CONFIG_PATH="" \
     CONFIG_SITE="$T/config.site" CMAKE_TOOLCHAIN_FILE="$T/ios-toolchain.cmake" SDKROOT="$SDK" \
     R_LIBS="$HOSTLIB" R_LIBS_USER="$HOSTLIB" R_MAKEVARS_USER="$mv" R_MAKEVARS_SITE=/dev/null \
-    "$HOST/bin/R" CMD INSTALL --libs-only --no-test-load --library="$IOSLIB" \
+    "$HOST/bin/R" CMD INSTALL --libs-only --no-test-load --library="$target" \
     ${cargs:+--configure-args="$cargs"} "$tarball"
   local status=$?
+  if [ "$target" != "$IOSLIB" ]; then
+    if [ $status -eq 0 ] && [ -d "$target/$pkg" ]; then rm -rf "$IOSLIB/$pkg"; mv "$target/$pkg" "$IOSLIB/$pkg"; fi
+    rm -rf "$target"
+  fi
   # the iOS RcppParallel back in place
   if [ -d "$T/RcppParallel-ios" ] && [ ! -d "$IOSLIB/RcppParallel" ]; then mv "$T/RcppParallel-ios" "$IOSLIB/RcppParallel"; fi
   return $status
