@@ -21,8 +21,9 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.14.0
+ Fork doctoralvarez/Nyxian — version 1.14.1
  Changelog:
+  - 1.14.1 (2026-12-24 16:53 America/Mazatlan): isValid is a DarwinBoolean (build error).
   - 1.14.0 (2026-12-24 16:33 America/Mazatlan): clang, cc, c++ in Nyxian Shell
     (ESC ] 7770 ; nyxian-cc ; request BEL): the shell writes the arguments to a
     request file and Nyxian runs them with the compiler it builds apps with
@@ -1242,7 +1243,7 @@ enum ForkShellClang {
         if let location = diagnostic.fileSourceLocation, let file = location.fileURL {
             var path = file.path
             if path.hasPrefix(cwd + "/") { path = String(path.dropFirst(cwd.count + 1)) }
-            place = location.location.isValid ? "\(path):\(location.location.line):\(location.location.column): " : "\(path): "
+            place = location.location.isValid.boolValue ? "\(path):\(location.location.line):\(location.location.column): " : "\(path): "
         }
         return "\(place)\(level): \(diagnostic.message ?? "")\n"
     }
