@@ -1,6 +1,11 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 0.10.1
+# Fork doctoralvarez/Nyxian — version 0.10.2
 # Changelog:
+#  - 0.10.2 (2026-12-24 15:29 America/Mazatlan): rstan/rstanarm: TBB_LIB pointed
+#    the Mac R at the iOS libtbb, so RcppParallel failed to load and its TBB
+#    flags were lost ('tbb/tbb_stddef.h' not found). TBB_INC/TBB_LIB dropped;
+#    iOS TBB headers first with -DTBB_INTERFACE_NEW (RcppParallel ships oneTBB).
+#    ps and watcher stay out: they need libproc / FSEvents, which iOS lacks.
 #  - 0.10.1 (2026-12-24 15:06 America/Mazatlan): "already built" saw only the
 #    release's first 100 assets (gh release view): with 300+, cli, glue, Matrix…
 #    were built and published again each run. The full list now comes page by
@@ -303,12 +308,12 @@ ios_install() {  # pkg tarball
     # Stan packages ask RcppParallel for TBB; R would load its iOS copy on the Mac and fail: given here
     rstan|rstanarm)
       # the iOS copy moved aside while they install: R loads the Mac one (configure and Makevars ask it);
-      # TBB_INC/TBB_LIB make RcppParallel's flags point at the iOS libtbb
+      # no TBB_LIB here: the Mac R loads RcppParallel with it and cannot open the iOS libtbb.
+      # The iOS -L comes first in LDFLAGS, so ld takes the iOS libtbb (needs proper testing)
       if [ -d "$IOSLIB/RcppParallel" ]; then rm -rf "$T/RcppParallel-ios"; mv "$IOSLIB/RcppParallel" "$T/RcppParallel-ios"; fi
-      envs+=("TBB_INC=$HOSTLIB/RcppParallel/include" "TBB_LIB=$T/RcppParallel-ios/lib")
       mv="$T/Makevars-ios-$pkg"
       { cat "$MV"
-        echo "CPPFLAGS += -I$HOSTLIB/RcppParallel/include -DRCPP_PARALLEL_USE_TBB=1"
+        echo "CPPFLAGS += -I$T/RcppParallel-ios/include -DRCPP_PARALLEL_USE_TBB=1 -DTBB_INTERFACE_NEW"
         echo "LDFLAGS += -L$T/RcppParallel-ios/lib -ltbb -Wl,-rpath,@loader_path/../../RcppParallel/lib"
       } > "$mv" ;;
     xml2) envs+=("INCLUDE_DIR=$SDK/usr/include/libxml2" "LIB_DIR=$SDK/usr/lib") ;;
