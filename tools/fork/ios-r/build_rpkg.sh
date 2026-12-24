@@ -1,6 +1,14 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 0.9.0
+# Fork doctoralvarez/Nyxian — version 0.10.0
 # Changelog:
+#  - 0.10.0 (2026-12-24 13:27 America/Mazatlan): after the 24-Dec run (FAILED:
+#    quadprog ps rstan watcher igraph rstanarm):
+#    - Fortran: flang refused R's '-fvisibility=hidden' (F_VISIBILITY) in quadprog
+#      and igraph's ARPACK: F_VISIBILITY/FC_VISIBILITY emptied for iOS.
+#    - rstan/rstanarm: rstanarm's configure also loads RcppParallel; while they
+#      install, the iOS copy of RcppParallel is moved aside (R loads the Mac one)
+#      and TBB_INC/TBB_LIB point RcppParallel at the iOS libtbb.
+#    - ps stays out (iOS has no net/if_media.h).
 #  - 0.9.0 (2026-12-24 13:20 America/Mazatlan): rstan (and rstanarm) for iOS:
 #    their Makevars ask RcppParallel::CxxFlags()/RcppParallelLibs() for TBB, but
 #    R found the iOS copy of RcppParallel first and could not load it on the Mac
@@ -151,6 +159,9 @@ CXX23FLAGS = -O2 -fPIC -include $HERE/nyxian_ios.h
 OBJCFLAGS = -O2 -fPIC
 FFLAGS = -O2 -fPIC
 FCFLAGS = -O2 -fPIC
+# flang does not take -fvisibility=hidden (R's gfortran setting)
+F_VISIBILITY =
+FC_VISIBILITY =
 CPPFLAGS =
 LDFLAGS = $RPATH -framework CoreFoundation
 SHLIB_LD = $CC_BIN $IOS
@@ -281,10 +292,14 @@ ios_install() {  # pkg tarball
   case "$pkg" in
     # Stan packages ask RcppParallel for TBB; R would load its iOS copy on the Mac and fail: given here
     rstan|rstanarm)
+      # the iOS copy moved aside while they install: R loads the Mac one (configure and Makevars ask it);
+      # TBB_INC/TBB_LIB make RcppParallel's flags point at the iOS libtbb
+      if [ -d "$IOSLIB/RcppParallel" ]; then rm -rf "$T/RcppParallel-ios"; mv "$IOSLIB/RcppParallel" "$T/RcppParallel-ios"; fi
+      envs+=("TBB_INC=$HOSTLIB/RcppParallel/include" "TBB_LIB=$T/RcppParallel-ios/lib")
       mv="$T/Makevars-ios-$pkg"
       { cat "$MV"
         echo "CPPFLAGS += -I$HOSTLIB/RcppParallel/include -DRCPP_PARALLEL_USE_TBB=1"
-        echo "LDFLAGS += -L$IOSLIB/RcppParallel/lib -ltbb -Wl,-rpath,@loader_path/../../RcppParallel/lib"
+        echo "LDFLAGS += -L$T/RcppParallel-ios/lib -ltbb -Wl,-rpath,@loader_path/../../RcppParallel/lib"
       } > "$mv" ;;
     xml2) envs+=("INCLUDE_DIR=$SDK/usr/include/libxml2" "LIB_DIR=$SDK/usr/lib") ;;
     stringi) cargs="--disable-pkg-config" ;;
@@ -296,6 +311,10 @@ ios_install() {  # pkg tarball
     R_LIBS="$HOSTLIB" R_LIBS_USER="$HOSTLIB" R_MAKEVARS_USER="$mv" R_MAKEVARS_SITE=/dev/null \
     "$HOST/bin/R" CMD INSTALL --libs-only --no-test-load --library="$IOSLIB" \
     ${cargs:+--configure-args="$cargs"} "$tarball"
+  local status=$?
+  # the iOS RcppParallel back in place
+  if [ -d "$T/RcppParallel-ios" ] && [ ! -d "$IOSLIB/RcppParallel" ]; then mv "$T/RcppParallel-ios" "$IOSLIB/RcppParallel"; fi
+  return $status
 }
 
 failed=""; built=""
