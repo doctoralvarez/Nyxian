@@ -1,6 +1,12 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 0.10.2
+# Fork doctoralvarez/Nyxian — version 0.11.0
 # Changelog:
+#  - 0.11.0 (2026-12-24 15:49 America/Mazatlan): ps builds for iOS: processx
+#    (and so callr, pkgbuild and rstan) imports it, so without ps rstan could not
+#    even load on the iPad. iOS has libproc's functions but not its headers
+#    (libproc.h, sys/proc_info.h, net/if_media.h): for ps only, the macOS SDK's
+#    headers come after iOS's (-idirafter). Starting processes still does not
+#    work on iOS; ps is there so the packages that import it load.
 #  - 0.10.2 (2026-12-24 15:29 America/Mazatlan): rstan/rstanarm: TBB_LIB pointed
 #    the Mac R at the iOS libtbb, so RcppParallel failed to load and its TBB
 #    flags were lost ('tbb/tbb_stddef.h' not found). TBB_INC/TBB_LIB dropped;
@@ -316,6 +322,10 @@ ios_install() {  # pkg tarball
         echo "CPPFLAGS += -I$T/RcppParallel-ios/include -DRCPP_PARALLEL_USE_TBB=1 -DTBB_INTERFACE_NEW"
         echo "LDFLAGS += -L$T/RcppParallel-ios/lib -ltbb -Wl,-rpath,@loader_path/../../RcppParallel/lib"
       } > "$mv" ;;
+    # headers iOS lacks (its libSystem has the functions): the macOS SDK's, after iOS's. Needs proper testing
+    ps)
+      mv="$T/Makevars-ios-ps"
+      { cat "$MV"; echo "CPPFLAGS += -idirafter $(xcrun --sdk macosx --show-sdk-path)/usr/include"; } > "$mv" ;;
     xml2) envs+=("INCLUDE_DIR=$SDK/usr/include/libxml2" "LIB_DIR=$SDK/usr/lib") ;;
     stringi) cargs="--disable-pkg-config" ;;
     # its configure downloads Homebrew's Mac libuv (autobrew); the bundled one builds for iOS
