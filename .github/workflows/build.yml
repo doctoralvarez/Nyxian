@@ -13,9 +13,15 @@ on:
         description: 'Clean build (your own Mac: delete the compiled files kept from earlier builds)'
         type: boolean
         default: false
+      where:
+        description: 'Which Mac: auto (yours if free, else GitHub), own-mac (yours, waits for it) or github'
+        type: choice
+        options: [auto, own-mac, github]
+        default: auto
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # fork: one run per kind of Mac, so your Mac and GitHub's can build at the same time
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event.inputs.where || 'auto' }}
   cancel-in-progress: true
 
 jobs:
@@ -43,6 +49,7 @@ jobs:
         env:
           WANT: ${{ vars.NYXIAN_RUNNER }}
           EVENT: ${{ github.event_name }}
+          WHERE: ${{ github.event.inputs.where || 'auto' }}
           STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -51,7 +58,11 @@ jobs:
           if [ "$WANT" = "macos-latest" ]; then github_mac='"macos-latest"'; fi
           own_mac='["self-hosted","nyxian"]'
           choice="$github_mac"
-          if [ "$EVENT" != "pull_request" ] && [ "$WANT" = "self-hosted" ]; then
+          if [ "$WHERE" = "own-mac" ]; then
+            echo "Asked for your Mac: it builds (waits if it is off)"; choice="$own_mac"
+          elif [ "$WHERE" = "github" ]; then
+            echo "Asked for GitHub's Mac"
+          elif [ "$EVENT" != "pull_request" ] && [ "$WANT" = "self-hosted" ]; then
             if [ -z "$STATUS_TOKEN" ]; then
               echo "No RUNNER_STATUS_TOKEN: using your Mac (the build waits if it is off)"
               choice="$own_mac"

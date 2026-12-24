@@ -1,5 +1,7 @@
-# Fork doctoralvarez/Nyxian — version 1.11.0
+# Fork doctoralvarez/Nyxian — version 1.12.0
 # Changelog:
+#  - 1.12.0 (2026-12-24 10:54 America/Mazatlan): "where" input (auto, own-mac,
+#    github): your Mac and GitHub's can build at the same time (one run each).
 #  - 1.11.0 (2026-12-24 08:24 America/Mazatlan): R packages compile through
 #    ccache, its folder kept in GitHub's cache between runs (also after a
 #    failure); already published packages were already skipped.
@@ -75,6 +77,11 @@ on:
         description: "R packages (CRAN) for R for iOS, e.g. ggplot2 survival"
         default: ""
         required: false
+      where:
+        description: "Which Mac: auto (yours if online, else GitHub), own-mac or github"
+        type: choice
+        options: [auto, own-mac, github]
+        default: auto
       rebuild:
         description: "Build again even if an iOS wheel already exists (replaces the one on this release)"
         type: boolean
@@ -85,7 +92,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: ios-wheels
+  group: ios-wheels-${{ github.event.inputs.where || 'auto' }}
   cancel-in-progress: false
 
 jobs:
@@ -99,13 +106,18 @@ jobs:
       - id: pick
         env:
           WANT: ${{ vars.NYXIAN_RUNNER }}
+          WHERE: ${{ github.event.inputs.where || 'auto' }}
           STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
           # the same GitHub Mac as the app build (macos-15 often had no free runner)
           choice='"xcode-27"'
-          if [ "$WANT" = "self-hosted" ]; then
+          if [ "$WHERE" = "own-mac" ]; then
+            choice='["self-hosted","nyxian"]'
+          elif [ "$WHERE" = "github" ]; then
+            echo "Asked for GitHub's Mac"
+          elif [ "$WANT" = "self-hosted" ]; then
             if [ -z "$STATUS_TOKEN" ]; then
               choice='["self-hosted","nyxian"]'
             else

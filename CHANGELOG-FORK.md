@@ -13,6 +13,8 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
   node-ios backup release; Node 18 stays as the fallback if it cannot be
   downloaded. Same folder layout as before, so Nyxian unpacks and signs it
   the same way. WebAssembly stays off (it needs JIT). Needs proper testing.
+- Builds by hand (Run workflow) can say **which Mac**: auto, own-mac or github;
+  your Mac and GitHub's can build the app (or R packages) at the same time.
 
 ## 2.27.0 — 2026-12-23 13:14 (America/Mazatlan)
 
