@@ -1,6 +1,11 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 0.3.0
+# Fork doctoralvarez/Nyxian — version 0.4.0
 # Changelog:
+#  - 0.4.0 (2026-12-23 23:10 America/Mazatlan): Node 22 compiled whole (144
+#    min) and the NodeMobile link failed: 3 duplicate symbols of
+#    SetupIsolateDelegate (libv8_init vs libv8_snapshot). libv8_init and
+#    libv8_initializers (mksnapshot only) left out; libnode force-loaded and
+#    the rest linked normally instead of -all_load. Needs proper testing.
 #  - 0.3.0 (2026-12-23 19:46 America/Mazatlan): Node 22 compiled whole on
 #    GitHub's Mac (98 min) and only nodejs-mobile's last step failed: its Xcode
 #    project and copy list name Node 18's libraries (libbase64.a is gone in
@@ -106,7 +111,10 @@ echo ">>> NodeMobile (our own link)"
 WORK_NM="$WORK/nodemobile"
 # --- NodeMobile: our own link (nodejs-mobile's Xcode project lists Node 18's libraries; Node 22 has others) ---
 SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
-LIBS=$(ls out/Release/*.a | grep -vE '/lib(gtest|gtest_main|benchmark)[^/]*\.a$')
+# libv8_init / libv8_initializers are only for mksnapshot (they duplicate
+# SetupIsolateDelegate of libv8_snapshot); libnode is force-loaded whole and the
+# rest only for what it uses, so pieces left over never clash
+LIBS=$(ls out/Release/*.a | grep -vE '/lib(gtest|gtest_main|benchmark|v8_init|v8_initializers|node)\.a$|/libgtest[^/]*\.a$')
 echo "   libraries: $(echo $LIBS | wc -w | tr -d ' ')"
 mkdir -p "$WORK_NM/NodeMobile.framework"
 xcrun -sdk iphoneos clang++ -c -x objective-c++ tools/ios-framework/NodeMobile/NodeMobile.cpp \
@@ -115,7 +123,7 @@ set +e
 xcrun -sdk iphoneos clang++ -dynamiclib -arch arm64 -isysroot "$SDK" -miphoneos-version-min=14.0 \
   -install_name @rpath/NodeMobile.framework/NodeMobile \
   -o "$WORK_NM/NodeMobile.framework/NodeMobile" "$WORK_NM/NodeMobile.o" \
-  -Wl,-all_load $LIBS -framework Foundation -framework CoreFoundation -lc++ > "$WORK_NM/link.log" 2>&1
+  -Wl,-force_load,out/Release/libnode.a $LIBS -framework Foundation -framework CoreFoundation -lc++ > "$WORK_NM/link.log" 2>&1
 link_status=$?
 set -e
 grep -vE "warning: -no_pie|ld: warning: object file .* was built for newer" "$WORK_NM/link.log" | tail -40
