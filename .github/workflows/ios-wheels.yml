@@ -1,5 +1,8 @@
-# Fork doctoralvarez/Nyxian — version 1.10.0
+# Fork doctoralvarez/Nyxian — version 1.11.0
 # Changelog:
+#  - 1.11.0 (2026-12-24 08:24 America/Mazatlan): R packages compile through
+#    ccache, its folder kept in GitHub's cache between runs (also after a
+#    failure); already published packages were already skipped.
 #  - 1.10.0 (2026-12-18 12:15 America/Mazatlan): on your Mac, always the runner labelled "nyxian".
 #  - 1.9.0 (2026-11-19): "rpkgs" input: CRAN packages for R for iOS
 #    (tools/fork/ios-r/build_rpkg.sh), published on ios-r-packages.
@@ -312,23 +315,53 @@ jobs:
               --notes "Wheels for CPython 3.14 on iOS (arm64 device) that PyPI and BeeWare's index lack. Nyxian's pip finds them here." --prerelease
           gh release upload ios-wheels wheelhouse/*.whl -R "$GITHUB_REPOSITORY" --clobber
 
+      - name: ccache for R packages
+        if: github.event.inputs.rpkgs != ''
+        timeout-minutes: 8
+        continue-on-error: true
+        run: |
+          command -v ccache >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install --force-bottle ccache
+          echo "CCACHE_DIR=$RUNNER_TEMP/rpkgs-ccache" >> "$GITHUB_ENV"
+
+      - name: Restore compiled R files of earlier runs
+        if: github.event.inputs.rpkgs != ''
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/rpkgs-ccache
+          key: rpkgs-ccache-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
+          restore-keys: rpkgs-ccache-${{ runner.os }}-${{ runner.arch }}-
+
       - name: R packages for iOS
         if: github.event.inputs.rpkgs != ''
         env:
           GH_TOKEN: ${{ github.token }}
           REBUILD: ${{ github.event.inputs.rebuild || 'false' }}
           RPKGS: ${{ github.event.inputs.rpkgs }}
+          CCACHE_MAXSIZE: 3G
+          CCACHE_COMPILERCHECK: content
+          CCACHE_BASEDIR: ${{ runner.temp }}
+          CCACHE_NOHASHDIR: "true"
         run: |
+          # R unpacks each package under TMPDIR: inside CCACHE_BASEDIR, paths match between runs
+          export TMPDIR="$RUNNER_TEMP/rtmp"; mkdir -p "$TMPDIR"
           touch summary.txt
           set +e
           bash tools/fork/ios-r/build_rpkg.sh $RPKGS 2>&1 | tee rpkgs.log
           status=${PIPESTATUS[0]}
           set -e
+          command -v ccache >/dev/null && ccache --show-stats | grep -E 'Hits|Misses|Cache size' || true
           if [ "$status" = 0 ]; then
             echo "R packages for iOS ready: $RPKGS (ios-r-packages release)" | tee -a summary.txt
           else
             echo "R packages for iOS FAILED: $(grep '^FAILED for iOS' rpkgs.log | cut -d: -f2-)" | tee -a summary.txt
           fi
+
+      - name: Save compiled R files in GitHub's cache
+        if: always() && github.event.inputs.rpkgs != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/rpkgs-ccache
+          key: rpkgs-ccache-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
 
       - name: Did everything build?
         if: always()

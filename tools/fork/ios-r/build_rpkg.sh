@@ -1,6 +1,10 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 0.5.0
+# Fork doctoralvarez/Nyxian — version 0.6.0
 # Changelog:
+#  - 0.6.0 (2026-12-24 08:24 America/Mazatlan): compilers go through ccache
+#    when it is installed (the workflow keeps its folder between runs), so a
+#    package that failed half way, or one built again, reuses what compiled.
+#    Needs proper testing.
 #  - 0.5.0 (2026-11-19): packages built without a dependency iOS cannot
 #    have yet (rpkg_patch.R: epiR without sf, which needs GDAL/GEOS/PROJ and
 #    epiR uses only for maps): left out of the closure, installed for the
@@ -97,21 +101,25 @@ done
 SDK=$(xcrun --sdk iphoneos --show-sdk-path)
 CC_BIN=$(xcrun --sdk iphoneos -f clang)
 CXX_BIN=$(xcrun --sdk iphoneos -f clang++)
+# ccache in front of the iOS compilers when present (not for linking)
+CCW=""
+command -v ccache >/dev/null 2>&1 && CCW="$(command -v ccache) "
+log "ccache: ${CCW:-not installed}"
 IOS="-arch arm64 -isysroot $SDK -mios-version-min=13.0"
 RT=$(ls "$ROOT"/flang-rt/lib/libflang_rt*.a | tr '\n' ' ')
 # on the device: <site-packages>/nyxian_r_library/<pkg>/libs/<pkg>.so, R in <site-packages>/nyxian_r/R
 RPATH="-Wl,-rpath,@loader_path/../../../nyxian_r/R/lib"
 MV="$T/Makevars-ios"
 cat > "$MV" <<EOF
-CC = $CC_BIN $IOS
-CXX = $CXX_BIN $IOS
-CXX11 = $CXX_BIN $IOS
-CXX14 = $CXX_BIN $IOS
-CXX17 = $CXX_BIN $IOS
-CXX20 = $CXX_BIN $IOS
-CXX23 = $CXX_BIN $IOS
-OBJC = $CC_BIN $IOS
-OBJCXX = $CXX_BIN $IOS
+CC = $CCW$CC_BIN $IOS
+CXX = $CCW$CXX_BIN $IOS
+CXX11 = $CCW$CXX_BIN $IOS
+CXX14 = $CCW$CXX_BIN $IOS
+CXX17 = $CCW$CXX_BIN $IOS
+CXX20 = $CCW$CXX_BIN $IOS
+CXX23 = $CCW$CXX_BIN $IOS
+OBJC = $CCW$CC_BIN $IOS
+OBJCXX = $CCW$CXX_BIN $IOS
 FC = $FC_WRAP
 F77 = $FC_WRAP
 CFLAGS = -O2 -fPIC -include $HERE/nyxian_ios.h
