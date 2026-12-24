@@ -1,5 +1,8 @@
-# Fork doctoralvarez/Nyxian — version 0.3.0
+# Fork doctoralvarez/Nyxian — version 0.4.0
 # Changelog:
+#  - 0.4.0 (2026-12-23 17:32 America/Mazatlan): several runs can wait at once,
+#    one per kind of Mac (concurrency per "mac" input); the first one that gets
+#    a Mac cancels the other Node 22 runs, so only one builds.
 #  - 0.3.0 (2026-12-23 16:50 America/Mazatlan): "mac" also offers github-intel
 #    (macos-15-intel): GitHub's arm64 Macs were not handed out ("capacity
 #    constraints"); an Intel Mac cross-compiles for iOS arm64 the same way.
@@ -30,10 +33,10 @@ on:
 
 permissions:
   contents: write
-  actions: read
+  actions: write
 
 concurrency:
-  group: node22-ios
+  group: node22-ios-${{ github.event.inputs.mac || 'auto' }}
   cancel-in-progress: false
 
 jobs:
@@ -88,6 +91,19 @@ jobs:
     env:
       BACKUP_REPO: ${{ vars.BACKUP_REPO || 'doctoralvarez/nyxian-sdk' }}
     steps:
+      - name: First to get a Mac — cancel the other Node 22 runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          for st in queued in_progress waiting pending; do
+            for id in $(curl -fsS -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$REPO/actions/workflows/node22-ios.yml/runs?status=$st&per_page=20" | jq -r '.workflow_runs[].id' 2>/dev/null); do
+              [ "$id" = "$GITHUB_RUN_ID" ] && continue
+              echo "cancelling run $id"
+              curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$REPO/actions/runs/$id/cancel" >/dev/null || true
+            done
+          done
+
       - uses: actions/checkout@v4
         with:
           sparse-checkout: tools/fork
