@@ -1,7 +1,7 @@
 #!/bin/bash
 # Fork doctoralvarez/Nyxian — version 0.6.0
 # Changelog:
-#  - 0.6.0 (2026-12-24 01:47 America/Mazatlan): on GitHub's Intel Mac the
+#  - 0.6.0 (2026-12-24 01:43 America/Mazatlan): on GitHub's Intel Mac the
 #    host tools came out arm64 ("Bad CPU type" running node_js2c; gyp merges
 #    ARCHS of host and target). Intel Macs now stop at once with a clear
 #    message: Apple silicon Macs only. Needs proper testing.
