@@ -352,10 +352,12 @@ jobs:
             -o "$work/node/bin/node" tools/fork/node_launcher.c
           mkdir -p "$work/node/lib/nyxian"
           cp tools/fork/node_nojit_preload.js "$work/node/lib/nyxian/"
-          if (cd "$work" && npm pack typescript@5 --silent > ts.txt 2>/dev/null && tar -xzf "$(tail -1 ts.txt)"); then
+          # 2.28.2: with curl from npm's registry (your Mac has no npm; 2.28.1 came out without TypeScript)
+          tsurl=$(curl -fsSL --retry 5 https://registry.npmjs.org/typescript/latest | python3 -c 'import json,sys; print(json.load(sys.stdin)["dist"]["tarball"])' 2>/dev/null || true)
+          if [ -n "$tsurl" ] && curl -fsSL --retry 5 -o "$work/ts.tgz" "$tsurl" && tar -xzf "$work/ts.tgz" -C "$work" && [ -f "$work/package/lib/typescript.js" ]; then
             cp "$work/package/lib/typescript.js" "$work/node/lib/nyxian/typescript.js"
             cp "$work/package/LICENSE.txt" "$work/node/lib/nyxian/typescript-LICENSE.txt"
-            echo "TypeScript $(node -p "require('$work/package/package.json').version") for .ts files"
+            echo "TypeScript $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$work/package/package.json") for .ts files ($tsurl)"
           else
             echo "::warning::TypeScript could not be downloaded: .ts files will not run without JIT"
           fi

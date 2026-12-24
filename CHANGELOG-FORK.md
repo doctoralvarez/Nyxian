@@ -5,6 +5,14 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.28.2 — 2026-12-24 13:43 (America/Mazatlan)
+
+- TypeScript without JIT really included: 2.28.1 came out without
+  typescript.js (the build fetched it with npm, which the Mac that built it
+  lacks), so `node file.ts` still failed. Now fetched with curl from npm's
+  registry. On the iPad 2.28.1 already showed: no expose_wasm warning, fetch
+  and fetch from ES modules working. Needs proper testing.
+
 ## 2.28.1 — 2026-12-24 11:52 (America/Mazatlan)
 
 - Node.js 22 without JIT, after testing on the iPad (npm, require, node --test,
