@@ -1,5 +1,8 @@
-# Fork doctoralvarez/Nyxian — version 0.5.0
+# Fork doctoralvarez/Nyxian — version 0.6.0
 # Changelog:
+#  - 0.6.0 (2026-12-23 20:37 America/Mazatlan): installing ccache with Homebrew
+#    hung for 30+ min on GitHub's Intel Mac: now at most 8 min (no Homebrew
+#    update, bottles only); without ccache the build goes on with plain clang.
 #  - 0.5.0 (2026-12-23 18:14 America/Mazatlan): compiled files are kept for the
 #    next run (ccache, saved in GitHub's cache even when the build fails): a
 #    fix and a new run only recompile what changed. Needs proper testing.
@@ -112,10 +115,22 @@ jobs:
           sparse-checkout: tools/fork
 
       - name: ccache (keeps compiled files between runs)
+        timeout-minutes: 8
+        continue-on-error: true
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
         run: |
-          command -v ccache >/dev/null || brew install ccache
-          echo "CCACHE_DIR=$RUNNER_TEMP/node22-ccache" >> "$GITHUB_ENV"
+          command -v ccache >/dev/null || brew install --force-bottle ccache
           ccache --version | head -1
+          {
+            echo "CCACHE_DIR=$RUNNER_TEMP/node22-ccache"
+            echo "CC=ccache clang"
+            echo "CXX=ccache clang++"
+            echo "CC_host=ccache clang"
+            echo "CXX_host=ccache clang++"
+          } >> "$GITHUB_ENV"
 
       - name: Restore compiled files of earlier runs
         id: ccache-restore
@@ -130,10 +145,6 @@ jobs:
       - name: Node 22 for iOS
         env:
           OUT_DIR: ${{ runner.temp }}/node22-out
-          CC: ccache clang
-          CXX: ccache clang++
-          CC_host: ccache clang
-          CXX_host: ccache clang++
           CCACHE_MAXSIZE: 6G
           CCACHE_COMPILERCHECK: content
           CCACHE_BASEDIR: ${{ runner.temp }}/node22-ios/src
@@ -142,7 +153,7 @@ jobs:
 
       - name: Keep the compiled files for the next run (also after a failure)
         if: always()
-        run: ccache --show-stats || true
+        run: command -v ccache >/dev/null && ccache --show-stats || true
 
       - name: Save compiled files in GitHub's cache
         if: always()
