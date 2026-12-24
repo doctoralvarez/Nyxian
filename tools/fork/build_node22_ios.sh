@@ -1,6 +1,10 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 0.5.0
+# Fork doctoralvarez/Nyxian — version 0.6.0
 # Changelog:
+#  - 0.6.0 (2026-12-24 01:47 America/Mazatlan): on GitHub's Intel Mac the
+#    host tools came out arm64 ("Bad CPU type" running node_js2c; gyp merges
+#    ARCHS of host and target). Intel Macs now stop at once with a clear
+#    message: Apple silicon Macs only. Needs proper testing.
 #  - 0.5.0 (2026-12-24 00:59 America/Mazatlan): built without debug info
 #    (GCC_GENERATE_DEBUGGING_SYMBOLS NO in Release): V8's libraries reached
 #    8 GB and filled the Xcode 27 Mac's disk. Smaller objects also fit ccache.
@@ -36,6 +40,10 @@ OUT_DIR="${OUT_DIR:-$WORK/out}"
 SRC="$WORK/src"
 mkdir -p "$WORK" "$OUT_DIR"
 
+if [ "$(uname -m)" != "arm64" ]; then
+  echo "!! this Mac is $(uname -m): Node 22 for iOS builds only on Apple silicon Macs (arm64)"
+  exit 3
+fi
 echo ">>> free disk: $(df -h "$WORK" | tail -1)"
 echo ">>> Xcode: $(xcodebuild -version | head -1) · iOS SDK $(xcrun --sdk iphoneos --show-sdk-version)"
 
