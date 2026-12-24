@@ -1,7 +1,7 @@
 #!/bin/bash
 # Fork doctoralvarez/Nyxian — version 0.4.0
 # Changelog:
-#  - 0.4.0 (2026-12-23 23:10 America/Mazatlan): Node 22 compiled whole (144
+#  - 0.4.0 (2026-12-23 23:08 America/Mazatlan): Node 22 compiled whole (144
 #    min) and the NodeMobile link failed: 3 duplicate symbols of
 #    SetupIsolateDelegate (libv8_init vs libv8_snapshot). libv8_init and
 #    libv8_initializers (mksnapshot only) left out; libnode force-loaded and
