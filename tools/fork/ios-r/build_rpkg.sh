@@ -1,6 +1,14 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 0.8.0
+# Fork doctoralvarez/Nyxian — version 0.9.0
 # Changelog:
+#  - 0.9.0 (2026-12-24 13:20 America/Mazatlan): rstan (and rstanarm) for iOS:
+#    their Makevars ask RcppParallel::CxxFlags()/RcppParallelLibs() for TBB, but
+#    R found the iOS copy of RcppParallel first and could not load it on the Mac
+#    ("unable to load libtbb.dylib"), so 'tbb/tbb_stddef.h' was not found: TBB's
+#    headers (Mac copy, the same) and the iOS libtbb are now given directly.
+#    Plain CXX gets -std=gnu++17 as R's own CXX has (watcher's bundled fswatch
+#    needs C++17: "std::unique_lock requires template arguments").
+#    Needs proper testing.
 #  - 0.8.0 (2026-12-24 12:11 America/Mazatlan): the Mac copies of the packages
 #    are kept outside the runner's _temp (emptied at every job), in
 #    ~/Library/Caches/nyxian-r-mac/<R version> (RPKGS_MAC_LIB to change it):
@@ -123,7 +131,7 @@ RPATH="-Wl,-rpath,@loader_path/../../../nyxian_r/R/lib"
 MV="$T/Makevars-ios"
 cat > "$MV" <<EOF
 CC = $CCW$CC_BIN $IOS
-CXX = $CCW$CXX_BIN $IOS
+CXX = $CCW$CXX_BIN $IOS -std=gnu++17
 CXX11 = $CCW$CXX_BIN $IOS
 CXX14 = $CCW$CXX_BIN $IOS
 CXX17 = $CCW$CXX_BIN $IOS
@@ -269,8 +277,15 @@ set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 EOF
 ios_install() {  # pkg tarball
-  local pkg="$1" tarball="$2" cargs="" envs=()
+  local pkg="$1" tarball="$2" cargs="" envs=() mv="$MV"
   case "$pkg" in
+    # Stan packages ask RcppParallel for TBB; R would load its iOS copy on the Mac and fail: given here
+    rstan|rstanarm)
+      mv="$T/Makevars-ios-$pkg"
+      { cat "$MV"
+        echo "CPPFLAGS += -I$HOSTLIB/RcppParallel/include -DRCPP_PARALLEL_USE_TBB=1"
+        echo "LDFLAGS += -L$IOSLIB/RcppParallel/lib -ltbb -Wl,-rpath,@loader_path/../../RcppParallel/lib"
+      } > "$mv" ;;
     xml2) envs+=("INCLUDE_DIR=$SDK/usr/include/libxml2" "LIB_DIR=$SDK/usr/lib") ;;
     stringi) cargs="--disable-pkg-config" ;;
     # its configure downloads Homebrew's Mac libuv (autobrew); the bundled one builds for iOS
@@ -278,7 +293,7 @@ ios_install() {  # pkg tarball
   esac
   env ${envs[@]+"${envs[@]}"} MAKEFLAGS="-j$JOBS" PATH="$T/bin:$PATH" PKG_CONFIG_LIBDIR="${PCDIRS:-$T/pkgconfig-none}" PKG_CONFIG_PATH="" \
     CONFIG_SITE="$T/config.site" CMAKE_TOOLCHAIN_FILE="$T/ios-toolchain.cmake" SDKROOT="$SDK" \
-    R_LIBS="$HOSTLIB" R_LIBS_USER="$HOSTLIB" R_MAKEVARS_USER="$MV" R_MAKEVARS_SITE=/dev/null \
+    R_LIBS="$HOSTLIB" R_LIBS_USER="$HOSTLIB" R_MAKEVARS_USER="$mv" R_MAKEVARS_SITE=/dev/null \
     "$HOST/bin/R" CMD INSTALL --libs-only --no-test-load --library="$IOSLIB" \
     ${cargs:+--configure-args="$cargs"} "$tarball"
 }
