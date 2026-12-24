@@ -331,6 +331,42 @@ jobs:
         run: |
           ./tools/fork/backup_asset.sh save python-runtime "python-ios-3.14-b14-${{ hashFiles('tools/fork/build_python_runtime.sh', 'tools/fork/python_launcher.c', 'tools/fork/ios-r/nyxian_r/*.py', 'tools/fork/ios-r/Rprofile.site') }}.zip" Shared/python-ios.zip || true
 
+      # fork: every R package built for iOS (ios-r-packages release) goes inside the IPA, in R's own
+      # library (nyxian_r/R/library): it comes fresh with each update, is signed with Python, and
+      # install.packages() finds it there without downloading. The cached/backed-up runtime stays
+      # without them; downloads are kept on the Mac (only new or changed packages are fetched).
+      # Needs proper testing.
+      - name: R packages for iOS inside the IPA
+        id: rpkgs
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -eo pipefail
+          if [ "${{ runner.environment }}" = "self-hosted" ]; then keep="$HOME/Library/Caches/nyxian-r-ios-pkgs"; else keep="$RUNNER_TEMP/r-ios-pkgs"; fi
+          mkdir -p "$keep"
+          rid=$(gh api "repos/$REPO/releases/tags/ios-r-packages" -q .id)
+          gh api --paginate "repos/$REPO/releases/$rid/assets?per_page=100" \
+            -q '.[]|select(.name|endswith("-ios-arm64.tar.gz"))|"\(.id) \(.size) \(.updated_at) \(.name)"' > "$RUNNER_TEMP/r-assets.txt"
+          new=0
+          while read -r id size updated name; do
+            stamp="$keep/$name.stamp"
+            if [ -f "$keep/$name" ] && [ "$(cat "$stamp" 2>/dev/null)" = "$size $updated" ]; then continue; fi
+            gh api -H "Accept: application/octet-stream" "repos/$REPO/releases/assets/$id" > "$keep/$name.part"
+            mv "$keep/$name.part" "$keep/$name"; echo "$size $updated" > "$stamp"; new=$((new+1))
+          done < "$RUNNER_TEMP/r-assets.txt"
+          total=$(wc -l < "$RUNNER_TEMP/r-assets.txt" | tr -d ' ')
+          echo "R packages: $total on the release ($new downloaded now, the rest kept on this Mac)"
+          # where nyxian_r's R lives inside the runtime zip
+          lib=$(unzip -Z1 Shared/python-ios.zip | grep -m1 'site-packages/nyxian_r/R/library/base/DESCRIPTION$' | sed 's#/base/DESCRIPTION$##')
+          [ -n "$lib" ] || { echo "nyxian_r's R library not found in python-ios.zip"; exit 1; }
+          work="$RUNNER_TEMP/r-into-ipa"; rm -rf "$work"; mkdir -p "$work/$lib"
+          while read -r id size updated name; do tar -xzf "$keep/$name" -C "$work/$lib"; done < "$RUNNER_TEMP/r-assets.txt"
+          ( cd "$work" && zip -q -r -1 -y "$GITHUB_WORKSPACE/Shared/python-ios.zip" "$lib" )
+          rm -rf "$work"
+          echo "R packages inside the IPA: $(ls "$keep"/*-ios-arm64.tar.gz | wc -l | tr -d ' ') ($(du -sh Shared/python-ios.zip | cut -f1) Python+R)"
+
       # fork: Node.js 22 for iOS (built by node22-ios.yml, no JIT yet), kept on nyxian-sdk's node-ios release;
       # same layout as Node 18's zip (node/bin/node, node/lib/NodeMobile, npm, corepack). Needs proper testing.
       - name: Node.js 22 runtime (node-ios release)

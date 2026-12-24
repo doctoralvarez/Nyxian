@@ -5,6 +5,14 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.28.4 — 2026-12-24 15:40 (America/Mazatlan)
+
+- Every R package built for iOS (the ios-r-packages release, 300+) now comes inside
+  the IPA, in R's own library: `library(ggplot2)` works without `install.packages()`
+  or internet. They are signed with Python after an update. Downloads are kept on
+  the Mac, so each build fetches only new or changed packages. The IPA grows by
+  about 365 MB. Needs proper testing.
+
 ## 2.28.3 — 2026-12-24 14:12 (America/Mazatlan)
 
 - TypeScript without JIT, for real this time: 2.28.2 still came out without
