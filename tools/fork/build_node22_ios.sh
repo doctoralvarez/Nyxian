@@ -1,6 +1,10 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 0.6.0
+# Fork doctoralvarez/Nyxian — version 0.7.0
 # Changelog:
+#  - 0.7.0 (2026-12-24 05:16 America/Mazatlan): Node 22 compiled (96 min) and
+#    NodeMobile linked, but the node_start check failed: grep -q stopped
+#    reading nm's output and, with pipefail, the broken pipe counted as
+#    "not found". nm now writes to a file first. Needs proper testing.
 #  - 0.6.0 (2026-12-24 01:43 America/Mazatlan): on GitHub's Intel Mac the
 #    host tools came out arm64 ("Bad CPU type" running node_js2c; gyp merges
 #    ARCHS of host and target). Intel Macs now stop at once with a clear
@@ -144,7 +148,9 @@ set -e
 grep -vE "warning: -no_pie|ld: warning: object file .* was built for newer" "$WORK_NM/link.log" | tail -40
 [ "$link_status" -eq 0 ] || { echo "!! link of NodeMobile failed ($link_status)"; exit "$link_status"; }
 LIB="$WORK_NM/NodeMobile.framework/NodeMobile"
-nm -gU "$LIB" | grep -q " _node_start$" || { echo "!! node_start is not in NodeMobile"; exit 1; }
+nm -gU "$LIB" > "$WORK_NM/symbols.txt"   # to a file: grep -q stopping early broke nm's pipe (pipefail)
+grep -q " _node_start$" "$WORK_NM/symbols.txt" || { echo "!! node_start is not in NodeMobile"; exit 1; }
+echo "   NodeMobile: $(wc -l < "$WORK_NM/symbols.txt" | tr -d ' ') exported symbols, node_start OK"
 file "$LIB"
 
 echo ">>> npm and corepack (Node v$NODE_VER for macOS)"
