@@ -1,6 +1,10 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 0.10.0
+# Fork doctoralvarez/Nyxian — version 0.10.1
 # Changelog:
+#  - 0.10.1 (2026-12-24 15:06 America/Mazatlan): "already built" saw only the
+#    release's first 100 assets (gh release view): with 300+, cli, glue, Matrix…
+#    were built and published again each run. The full list now comes page by
+#    page from the API, once, and grows as packages are published.
 #  - 0.10.0 (2026-12-24 13:27 America/Mazatlan): after the 24-Dec run (FAILED:
 #    quadprog ps rstan watcher igraph rstanarm):
 #    - Fortran: flang refused R's '-fvisibility=hidden' (F_VISIBILITY) in quadprog
@@ -252,7 +256,13 @@ MAKEFLAGS="-j$JOBS" R_MAKEVARS_USER="$T/Makevars-mac" "$HOST/bin/Rscript" --vani
 log "closure: $(tr '\n' ' ' < "$T/order.txt")"
 
 # ---------- for iOS ----------
-published() { gh release view "$RELEASE" -R "$REPO" --json assets -q '.assets[].name' 2>/dev/null | grep -qx "$1-ios-arm64.tar.gz"; }
+# every asset of the release, page by page (gh release view shows only the first 100)
+ASSETS_TXT="$T/release-assets.txt"
+release_assets() {
+  local id; id=$(gh api "repos/$REPO/releases/tags/$RELEASE" -q .id 2>/dev/null) || return 0
+  gh api --paginate "repos/$REPO/releases/$id/assets?per_page=100" -q '.[].name' > "$ASSETS_TXT" 2>/dev/null || true
+}
+published() { [ -f "$ASSETS_TXT" ] || release_assets; grep -qx "$1-ios-arm64.tar.gz" "$ASSETS_TXT" 2>/dev/null; }
 gh release view "$RELEASE" -R "$REPO" >/dev/null 2>&1 || gh release create "$RELEASE" -R "$REPO" --prerelease \
   --title "R packages for iOS" --notes "CRAN packages built for R for iOS (Nyxian): <name>-ios-arm64.tar.gz, unpacked into R's library by install.packages() in Nyxian." >/dev/null
 # what a package's own configure needs to build for iOS
@@ -354,6 +364,7 @@ while read -r pkg; do
     fi
     tar -czf "$T/$pkg-ios-arm64.tar.gz" -C "$IOSLIB" "$pkg"
     gh release upload "$RELEASE" "$T/$pkg-ios-arm64.tar.gz" -R "$REPO" --clobber >/dev/null
+    echo "$pkg-ios-arm64.tar.gz" >> "$ASSETS_TXT"
     log "$pkg: published ($(du -sh "$IOSLIB/$pkg" | cut -f1))"
     built="$built $pkg"
   else
