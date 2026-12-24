@@ -1,6 +1,9 @@
 'use strict';
-// Fork doctoralvarez/Nyxian - version 1.1.0
+// Fork doctoralvarez/Nyxian - version 1.2.0
 // Changelog:
+//  - 1.2.0 (2026-12-24 16:52 America/Mazatlan): the type-stripping warning still showed (2.28.4): Node 22.9
+//    emits it at startup, before this file loads, and prints it a moment later from its 'warning'
+//    listener. That listener is now wrapped, so this one warning is dropped there too.
 //  - 1.1.0 (2026-12-24 15:45 America/Mazatlan): the "Type Stripping is an
 //    experimental feature" warning is no longer printed: here .ts files go
 //    through TypeScript, not Node's stripper. Other warnings are untouched.
@@ -26,6 +29,18 @@ if (typeof WebAssembly === 'undefined') {
     if (/Type Stripping is an experimental feature/.test(text)) return;
     return emitWarning.call(this, warning, ...rest);
   };
+  // emitted before this file ran: Node prints it later from its 'warning' listeners, filtered here
+  const isStripping = (w) => /Type Stripping is an experimental feature/.test((w && w.message) || String(w));
+  const wrapListeners = () => {
+    const listeners = process.listeners('warning');
+    if (listeners.some((l) => l.__nyxian)) return;
+    process.removeAllListeners('warning');
+    const filtered = function (w) { if (isStripping(w)) return; for (const l of listeners) l.call(process, w); };
+    filtered.__nyxian = true;
+    process.on('warning', filtered);
+  };
+  wrapListeners();
+  process.nextTick(wrapListeners);
 
     // 1. undici compiles llhttp when it is first loaded; without WebAssembly that
     //    promise rejects and, unhandled, ends the process. Only that one is ignored.
