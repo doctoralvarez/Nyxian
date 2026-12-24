@@ -1,6 +1,11 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 0.7.0
+# Fork doctoralvarez/Nyxian — version 0.8.0
 # Changelog:
+#  - 0.8.0 (2026-12-24 12:11 America/Mazatlan): the Mac copies of the packages
+#    are kept outside the runner's _temp (emptied at every job), in
+#    ~/Library/Caches/nyxian-r-mac/<R version> (RPKGS_MAC_LIB to change it):
+#    the next run finds the ~200 already installed and only adds what is new.
+#    Locks left by a cancelled run are removed first. Needs proper testing.
 #  - 0.7.0 (2026-12-24 12:07 America/Mazatlan): faster builds. The Mac copies
 #    (needed to install for iOS) are compiled without debug info (-g dropped:
 #    rstanarm's Stan models took minutes each with it) and through ccache; every
@@ -157,7 +162,11 @@ JPEG_LIBS = -L$ROOT/libjpeg/lib
 EOF
 
 # ---------- dependencies, for the Mac ----------
-HOSTLIB="$T/lib-mac"; IOSLIB="$T/lib-ios"; SRC="$T/src"
+# the Mac copies live outside the runner's _temp (emptied at every job): kept per R version
+HOST_RVER=$("$HOST/bin/Rscript" --vanilla -e 'cat(R.version$major, R.version$minor, sep = ".")' 2>/dev/null || echo unknown)
+HOSTLIB="${RPKGS_MAC_LIB:-$HOME/Library/Caches/nyxian-r-mac/$HOST_RVER}"; IOSLIB="$T/lib-ios"; SRC="$T/src"
+mkdir -p "$HOSTLIB" && rm -rf "$HOSTLIB"/00LOCK-* 2>/dev/null || true
+log "Mac copies in $HOSTLIB ($(ls "$HOSTLIB" 2>/dev/null | wc -l | tr -d ' ') already there)"
 mkdir -p "$HOSTLIB" "$IOSLIB" "$SRC"
 PKGS_R=$(printf '"%s",' "$@"); PKGS_R="c(${PKGS_R%,})"
 log "for the Mac: $* and their dependencies"
