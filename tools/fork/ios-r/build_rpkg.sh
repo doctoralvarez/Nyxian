@@ -1,6 +1,12 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 0.6.0
+# Fork doctoralvarez/Nyxian — version 0.7.0
 # Changelog:
+#  - 0.7.0 (2026-12-24 12:07 America/Mazatlan): faster builds. The Mac copies
+#    (needed to install for iOS) are compiled without debug info (-g dropped:
+#    rstanarm's Stan models took minutes each with it) and through ccache; every
+#    package compiles its files in parallel (MAKEFLAGS=-j<cores>), for the Mac
+#    and for iOS (rstanarm compiled its stanExports files one by one).
+#    Needs proper testing.
 #  - 0.6.0 (2026-12-24 08:24 America/Mazatlan): compilers go through ccache
 #    when it is installed (the workflow keeps its folder between runs), so a
 #    package that failed half way, or one built again, reuses what compiled.
@@ -157,7 +163,21 @@ PKGS_R=$(printf '"%s",' "$@"); PKGS_R="c(${PKGS_R%,})"
 log "for the Mac: $* and their dependencies"
 # packages expect R for the Mac to bring CoreFoundation (the official one links it)
 printf 'LDFLAGS += -framework CoreFoundation\n' > "$T/Makevars-mac"
-R_MAKEVARS_USER="$T/Makevars-mac" "$HOST/bin/Rscript" --vanilla -e "
+# the Mac copies only serve the iOS install: no debug info (much faster), through ccache when there
+cat >> "$T/Makevars-mac" <<EOF
+CFLAGS = -O2
+CXXFLAGS = -O2
+CXX11FLAGS = -O2
+CXX14FLAGS = -O2
+CXX17FLAGS = -O2
+CXX20FLAGS = -O2
+FFLAGS = -O2
+FCFLAGS = -O2
+EOF
+if [ -n "$CCW" ]; then
+  for v in CC CXX CXX11 CXX14 CXX17 CXX20; do printf '%s := %s$(%s)\n' "$v" "$CCW" "$v" >> "$T/Makevars-mac"; done
+fi
+MAKEFLAGS="-j$JOBS" R_MAKEVARS_USER="$T/Makevars-mac" "$HOST/bin/Rscript" --vanilla -e "
   options(repos = c(CRAN = '$CRAN'))
   pkgs <- $PKGS_R
   db <- available.packages()
@@ -247,7 +267,7 @@ ios_install() {  # pkg tarball
     # its configure downloads Homebrew's Mac libuv (autobrew); the bundled one builds for iOS
     fs) envs+=("USE_BUNDLED_LIBUV=1") ;;
   esac
-  env ${envs[@]+"${envs[@]}"} PATH="$T/bin:$PATH" PKG_CONFIG_LIBDIR="${PCDIRS:-$T/pkgconfig-none}" PKG_CONFIG_PATH="" \
+  env ${envs[@]+"${envs[@]}"} MAKEFLAGS="-j$JOBS" PATH="$T/bin:$PATH" PKG_CONFIG_LIBDIR="${PCDIRS:-$T/pkgconfig-none}" PKG_CONFIG_PATH="" \
     CONFIG_SITE="$T/config.site" CMAKE_TOOLCHAIN_FILE="$T/ios-toolchain.cmake" SDKROOT="$SDK" \
     R_LIBS="$HOSTLIB" R_LIBS_USER="$HOSTLIB" R_MAKEVARS_USER="$MV" R_MAKEVARS_SITE=/dev/null \
     "$HOST/bin/R" CMD INSTALL --libs-only --no-test-load --library="$IOSLIB" \
