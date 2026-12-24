@@ -320,8 +320,23 @@ jobs:
         run: |
           ./tools/fork/backup_asset.sh save python-runtime "python-ios-3.14-b14-${{ hashFiles('tools/fork/build_python_runtime.sh', 'tools/fork/python_launcher.c', 'tools/fork/ios-r/nyxian_r/*.py', 'tools/fork/ios-r/Rprofile.site') }}.zip" Shared/python-ios.zip || true
 
-      # fork: Node.js for iOS (nodejs-mobile, no JIT), npm and the node launcher: Shared/node-ios.zip
+      # fork: Node.js 22 for iOS (built by node22-ios.yml, no JIT yet), kept on nyxian-sdk's node-ios release;
+      # same layout as Node 18's zip (node/bin/node, node/lib/NodeMobile, npm, corepack). Needs proper testing.
+      - name: Node.js 22 runtime (node-ios release)
+        id: node22
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.SDK_REPO_TOKEN }}
+          NODE22_ASSET: node22-ios-22.9.0-6ab49cf.zip
+        run: |
+          mkdir -p Shared
+          gh release download node-ios -R doctoralvarez/nyxian-sdk -p "$NODE22_ASSET" -O Shared/node-ios.zip --clobber
+          unzip -l Shared/node-ios.zip | grep -q ' node/lib/NodeMobile$' && unzip -l Shared/node-ios.zip | grep -q ' node/bin/node$'
+          echo "Node.js $(unzip -p Shared/node-ios.zip node/VERSION) · npm $(unzip -p Shared/node-ios.zip node/NPM_VERSION)"
+
+      # fallback: Node 18 (nodejs-mobile, no JIT), npm and the node launcher: Shared/node-ios.zip
       - name: Restore Node.js runtime cache
+        if: steps.node22.outcome != 'success'
         id: node-cache
         uses: actions/cache/restore@v4
         with:
@@ -330,7 +345,7 @@ jobs:
 
       - name: Restore Node.js runtime from the backup (cache miss)
         id: node-backup
-        if: steps.node-cache.outputs.cache-hit != 'true'
+        if: steps.node22.outcome != 'success' && steps.node-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.SDK_REPO_TOKEN }}
@@ -340,19 +355,20 @@ jobs:
           mv "$name" Shared/node-ios.zip
 
       - name: Pack Node.js runtime (cache miss)
-        if: steps.node-cache.outputs.cache-hit != 'true' && steps.node-backup.outcome != 'success'
+        if: steps.node22.outcome != 'success' && steps.node-cache.outputs.cache-hit != 'true' && steps.node-backup.outcome != 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./tools/fork/build_node_runtime.sh
 
       - name: Save Node.js runtime cache
-        if: steps.node-cache.outputs.cache-hit != 'true'
+        if: steps.node22.outcome != 'success' && steps.node-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: Shared/node-ios.zip
           key: node-ios-18.20.4-${{ hashFiles('tools/fork/build_node_runtime.sh', 'tools/fork/node_launcher.c') }}
 
       - name: Back up the Node.js runtime (once per version)
+        if: steps.node22.outcome != 'success'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.SDK_REPO_TOKEN }}

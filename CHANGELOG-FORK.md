@@ -5,6 +5,15 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.28.0 — 2026-12-24 09:04 (America/Mazatlan)
+
+- **Node.js 22.9.0** in Nyxian (was 18.20.4), still without JIT: `node`,
+  `npm` (10.x) and `corepack` in Nyxian Shell, built for iOS from
+  nodejs-mobile's Node 22 branch (node22-ios.yml) and taken from the
+  node-ios backup release; Node 18 stays as the fallback if it cannot be
+  downloaded. Same folder layout as before, so Nyxian unpacks and signs it
+  the same way. WebAssembly stays off (it needs JIT). Needs proper testing.
+
 ## 2.27.0 — 2026-12-23 13:14 (America/Mazatlan)
 
 - **Copy the text of a terminal window** without screenshots (Shell, Python
