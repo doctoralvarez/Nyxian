@@ -1,5 +1,6 @@
-# Fork doctoralvarez/Nyxian - version 1.0.0
+# Fork doctoralvarez/Nyxian - version 1.0.1
 # Changelog:
+#  - 1.0.1 (2026-12-24 16:39 America/Mazatlan): the listing goes to a file (tar | grep -q broke the pipe).
 #  - 1.0.0 (2026-12-24 16:35 America/Mazatlan): Node.js's C/C++ headers (node, V8, libuv, OpenSSL,
 #    Node-API) for compiling native modules on the iPad (node-gyp's job): nodejs.org's headers
 #    tarball, kept on nyxian-sdk's node-ios release as node-headers-<version>.tar.gz, where
@@ -25,6 +26,6 @@ jobs:
           set -euo pipefail
           curl -fsSL -o "node-headers-$V.tar.gz" "https://nodejs.org/dist/v$V/node-v$V-headers.tar.gz"
           curl -fsSL "https://nodejs.org/dist/v$V/SHASUMS256.txt" | grep " node-v$V-headers.tar.gz$" | awk '{print $1"  node-headers-'"$V"'.tar.gz"}' | sha256sum -c -
-          tar -tzf "node-headers-$V.tar.gz" | grep -q "include/node/node_api.h"
+          tar -tzf "node-headers-$V.tar.gz" > list.txt; grep -q "include/node/node_api.h" list.txt
           gh release upload node-ios "node-headers-$V.tar.gz" -R doctoralvarez/nyxian-sdk --clobber
           ls -la "node-headers-$V.tar.gz"
