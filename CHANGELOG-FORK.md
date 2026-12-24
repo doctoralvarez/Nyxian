@@ -5,6 +5,19 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.29.0 — 2026-12-24 16:38 (America/Mazatlan)
+
+- C, C++ and Objective-C in Nyxian Shell: `clang`, `cc`, `gcc`, `c++`, `clang++`, `g++`. The shell
+  hands the arguments to Nyxian, which compiles with CoreCompiler (the compiler it builds apps with,
+  default target arm64-apple-ios16.0 and Nyxian's iOS SDK) and signs programs, .dylib and .node files
+  it links, so they run or load. Example: `clang hola.c -o hola && ./hola`.
+- Native Node.js modules: `node-gyp rebuild` (or `node-gyp all` for every package in node_modules)
+  reads binding.gyp with npm's own gyp and compiles it with that clang into build/Release/*.node.
+  `npm install` now skips install scripts (they start processes, which iOS does not allow) and then
+  compiles the packages with a binding.gyp. Node's headers come inside the IPA (node/include/node,
+  from the new "Node.js headers" workflow). gyp actions/rules are skipped for now.
+- Needs proper testing (first tests: bcrypt, better-sqlite3).
+
 ## 2.28.4 — 2026-12-24 15:40 (America/Mazatlan)
 
 - Every R package built for iOS (the ios-r-packages release, 300+) now comes inside

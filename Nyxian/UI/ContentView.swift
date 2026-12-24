@@ -21,8 +21,14 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.58.0
+ Fork doctoralvarez/Nyxian — version 1.59.0
  Changelog:
+  - 1.59.0 (2026-12-24 16:38 America/Mazatlan): Nyxian Shell compiles C, C++ and Objective-C:
+    clang, cc, gcc, c++, clang++, g++ (the shell asks Nyxian, which compiles with
+    the compiler it builds apps with and signs what it links). node-gyp rebuild /
+    all (nyxian_gyp: binding.gyp read by npm's own gyp, compiled with clang, no make
+    or child processes), and npm install builds the native modules it installed
+    (install scripts are skipped: they start processes). Needs proper testing.
   - 1.58.0 (2026-12-20 15:55 America/Mazatlan): the Import App from Zip button is a menu (newest zip of
     your zips folder in one tap, Choose Zip…, the folder); Subir a Connect
     shared with the import's alert (ForkAppZipImport 1.5.0).
@@ -5096,6 +5102,277 @@ def main():
 if __name__ == "__main__":
     main()
 """#,
+        "nyxian_gyp.py": #"""
+# Fork doctoralvarez/Nyxian - nyxian_gyp 1.0.0
+# node-gyp for Nyxian: builds a Node.js native module (binding.gyp) with Nyxian's compiler (clang through
+# the shell's cc_run), in this process: no make, no sh, no node child processes (iOS starts none).
+# gyp itself is npm's own copy (node-gyp's gyp, in the Node runtime); its <!(...) commands are answered
+# here for the usual cases (node-addon-api, nan). Output: build/Release/<target>.node, signed by Nyxian.
+# Needs proper testing.
+import glob
+import json
+import os
+import re
+import shlex
+import sys
+
+_SOURCES = (".c", ".cc", ".cpp", ".cxx", ".c++", ".m", ".mm", ".s", ".S")
+_CXX = (".cc", ".cpp", ".cxx", ".c++", ".mm")
+_DROP = re.compile(r"^(-arch|-mmacosx-version-min|-mmacos-version-min|-isysroot|-target)")
+
+
+def _home():
+    return os.environ.get("NYXIAN_NODE_HOME", "")
+
+
+def _gyp_module():
+    pylib = os.path.join(_home(), "lib/node_modules/npm/node_modules/node-gyp/gyp/pylib")
+    if not os.path.isdir(pylib):
+        raise RuntimeError("npm's gyp was not found (%s)" % pylib)
+    if pylib not in sys.path:
+        sys.path.insert(0, pylib)
+    import gyp
+    import gyp.input
+    return gyp
+
+
+def _package_dir(name, start):
+    folder = os.path.abspath(start)
+    while True:
+        candidate = os.path.join(folder, "node_modules", name)
+        if os.path.isfile(os.path.join(candidate, "package.json")):
+            return candidate
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            return None
+        folder = parent
+
+
+def _answer(command, cwd):
+    """What `node -p/-e "require('x')..."` would print, for the packages binding.gyp files ask."""
+    text = command if isinstance(command, str) else " ".join(command)
+    m = re.search(r"""require\(\s*['"]([^'"]+)['"]\s*\)((?:\.[A-Za-z_]+)*)""", text)
+    if not m or "node" not in text.split()[0]:
+        raise RuntimeError("cannot run '%s' on iOS (no child processes)" % text)
+    name, attrs = m.group(1), m.group(2)
+    folder = _package_dir(name, cwd)
+    if not folder:
+        raise RuntimeError("'%s': package %s is not installed" % (text, name))
+    rel = os.path.relpath(folder, cwd)
+    if name == "node-addon-api":
+        values = {".include": '"%s"' % folder, ".include_dir": folder,
+                  ".gyp": os.path.join(rel, "node_api.gyp") + ":nothing",
+                  ".targets": os.path.join(rel, "node_addon_api.gyp"),
+                  "": folder}
+        if attrs in values:
+            return values[attrs]
+    if name == "nan" and attrs in ("", ".include"):
+        return rel
+    if attrs in ("", ".include", ".include_dir"):
+        return folder
+    raise RuntimeError("cannot answer '%s' without running node" % text)
+
+
+class _FakePopen:
+    """gyp's <!(...) runs commands with subprocess.Popen: answered here instead."""
+    def __init__(self, args, **kwargs):
+        self._cwd = kwargs.get("cwd") or os.getcwd()
+        try:
+            self._out, self._err, self.returncode = _answer(args, self._cwd).encode() + b"\n", b"", 0
+        except RuntimeError as error:
+            self._out, self._err, self.returncode = b"", str(error).encode(), 1
+
+    def communicate(self, *a, **k):
+        return self._out, self._err
+
+    def wait(self, *a, **k):
+        return self.returncode
+
+    def poll(self):
+        return self.returncode
+
+
+class _FakeSubprocess:
+    PIPE = -1
+    STDOUT = -2
+    DEVNULL = -3
+    Popen = _FakePopen
+    CalledProcessError = Exception
+
+    @staticmethod
+    def check_output(args, **kwargs):
+        p = _FakePopen(args, **kwargs)
+        if p.returncode:
+            raise RuntimeError(p._err.decode())
+        return p._out
+
+    @staticmethod
+    def call(*a, **k):
+        return 1
+
+
+def _load(build_file):
+    gyp = _gyp_module()
+    import gyp.input as gin
+    gin.subprocess = _FakeSubprocess
+    home = _home()
+    include = os.path.join(home, "include", "node")
+    node_gyp = os.path.join(home, "lib/node_modules/npm/node_modules/node-gyp")
+    includes = [p for p in (os.path.join(include, "config.gypi"), os.path.join(node_gyp, "addon.gypi"),
+                            os.path.join(include, "common.gypi")) if os.path.isfile(p)]
+    depth = os.path.dirname(os.path.abspath(build_file))
+    variables = {
+        "OS": "mac", "host_arch": "arm64", "target_arch": "arm64", "nodedir": home, "node_root_dir": home,
+        "node_gyp_dir": node_gyp, "node_lib_file": "", "node_module_version": "", "module_root_dir": depth,
+        "node_engine": "v8", "standalone_static_library": 0, "configuration": "Release",
+        "PRODUCT_DIR": os.path.join(depth, "build", "Release"),
+        "SHARED_INTERMEDIATE_DIR": os.path.join(depth, "build", "Release", "gen"),
+        "INTERMEDIATE_DIR": os.path.join(depth, "build", "Release", "obj"),
+        "visibility": "default", "clang": 1, "python": "python3", "napi_build_version": "9",
+    }
+    class Options:
+        generator_output = None
+        suffix = ""
+        toplevel_dir = depth
+        depth = depth
+        defines = []
+        includes = []
+        generator_flags = []
+    params = {"options": Options, "generator_flags": {}, "cwd": depth, "build_files_arg": [build_file],
+              "gyp_binary": "gyp", "home_dot_gyp": None, "target_arch": "arm64", "flavor": "linux", "parallel": False}
+    flat, targets, data = gyp.Load([build_file], "make", default_variables=variables, includes=includes,
+                                   depth=depth, params=params, check=False, circular_check=False)
+    return flat, targets
+
+
+def _flags(target, base, cxx):
+    out = []
+    for d in target.get("defines", []):
+        out.append("-D" + str(d))
+    for i in target.get("include_dirs", []):
+        out += ["-I", i if os.path.isabs(i) else os.path.join(base, i)]
+    xs = target.get("xcode_settings", {})
+    out += [f for f in target.get("cflags", []) if not _DROP.match(str(f))]
+    out += [f for f in xs.get("OTHER_CFLAGS", []) if not _DROP.match(str(f))]
+    if cxx:
+        out += [f for f in target.get("cflags_cc", []) if not _DROP.match(str(f))]
+        out += [f for f in xs.get("OTHER_CPLUSPLUSFLAGS", []) if not _DROP.match(str(f)) and f != "$(inherited)"]
+        std = xs.get("CLANG_CXX_LANGUAGE_STANDARD")
+        out.append("-std=" + std if std else "-std=gnu++17")
+        if xs.get("GCC_ENABLE_CPP_EXCEPTIONS") == "YES" or "-fexceptions" in out:
+            out.append("-fexceptions")
+        else:
+            out.append("-fno-exceptions")
+        if xs.get("GCC_ENABLE_CPP_RTTI") == "NO":
+            out.append("-fno-rtti")
+        if xs.get("CLANG_CXX_LIBRARY"):
+            out.append("-stdlib=" + xs["CLANG_CXX_LIBRARY"])
+    else:
+        out += [f for f in target.get("cflags_c", [])]
+    opt = xs.get("GCC_OPTIMIZATION_LEVEL")
+    out.append("-O" + opt if opt else "-O3")
+    if xs.get("GCC_SYMBOLS_PRIVATE_EXTERN") == "YES":
+        out.append("-fvisibility=hidden")
+    return [str(f) for f in out]
+
+
+def build(folder, out, err):
+    """node-gyp rebuild in FOLDER: every target of binding.gyp; .node files in build/Release."""
+    from nyxian_shell import cc_run
+    folder = os.path.abspath(folder)
+    build_file = os.path.join(folder, "binding.gyp")
+    if not os.path.isfile(os.path.join(_home(), "include", "node", "node_api.h")):
+        err.write("node-gyp: Node's headers are not in this build of Nyxian\n")
+        return 1
+    try:
+        flat, targets = _load(build_file)
+    except Exception as error:
+        err.write("node-gyp: %s: %s\n" % (os.path.basename(folder), error))
+        return 1
+    release = os.path.join(folder, "build", "Release")
+    objects_of = {}
+    status = 0
+    for qualified in flat:  # dependencies first
+        target = targets[qualified]
+        gyp_file = qualified.split(":")[0]
+        base = os.path.dirname(gyp_file) if os.path.isabs(gyp_file) else os.path.join(folder, os.path.dirname(gyp_file))
+        name = target.get("target_name", "target")
+        kind = target.get("type", "none")
+        if target.get("actions") or target.get("rules"):
+            err.write("node-gyp: %s: its actions/rules are skipped (they run programs)\n" % name)
+        objdir = os.path.join(release, "obj", name)
+        objects = []
+        for source in target.get("sources", []):
+            src = source if os.path.isabs(source) else os.path.join(base, source)
+            if not src.endswith(_SOURCES):
+                continue
+            obj = os.path.join(objdir, os.path.relpath(src, base).replace("..", "__") + ".o")
+            os.makedirs(os.path.dirname(obj), exist_ok=True)
+            cxx = src.endswith(_CXX)
+            out.write("  CC %s\n" % os.path.relpath(src, folder))
+            if cc_run(_flags(target, base, cxx) + ["-c", src, "-o", obj], out, err, cxx=cxx) != 0:
+                return 1
+            objects.append(obj)
+        deps = []
+        for dep in target.get("dependencies", []):
+            deps += objects_of.get(dep, [])
+        objects_of[qualified] = objects + deps
+        if kind in ("loadable_module", "shared_library", "executable"):
+            os.makedirs(release, exist_ok=True)
+            ext = target.get("product_extension", "node" if kind == "loadable_module" else "dylib")
+            product = os.path.join(release, (target.get("product_name") or name) + ("." + ext if ext and kind != "executable" else ""))
+            link = ["-undefined", "dynamic_lookup"]
+            link += ["-bundle"] if kind == "loadable_module" else (["-dynamiclib"] if kind == "shared_library" else [])
+            libs = [str(l) for l in target.get("libraries", []) + target.get("link_settings", {}).get("libraries", [])]
+            libs = [l for l in libs if not l.endswith(".lib")]
+            ldflags = [str(f) for f in target.get("ldflags", []) + target.get("xcode_settings", {}).get("OTHER_LDFLAGS", []) if not _DROP.match(str(f))]
+            out.write("  LINK %s\n" % os.path.relpath(product, folder))
+            anycxx = any(o.endswith(tuple(e + ".o" for e in _CXX)) for o in objects_of[qualified])
+            if cc_run(link + objects_of[qualified] + libs + ldflags + ["-o", product], out, err, cxx=anycxx) != 0:
+                return 1
+            out.write("  %s\n" % os.path.relpath(product, folder))
+    return status
+
+
+def build_tree(folder, out, err):
+    """After npm install: every package with a binding.gyp and no built .node gets compiled."""
+    found = []
+    for gypfile in glob.glob(os.path.join(folder, "node_modules", "**", "binding.gyp"), recursive=True):
+        package = os.path.dirname(gypfile)
+        if os.path.basename(os.path.dirname(package)) == "node_modules" or os.path.basename(os.path.dirname(os.path.dirname(package))) == "node_modules":
+            if not glob.glob(os.path.join(package, "build", "Release", "*.node")):
+                found.append(package)
+    status = 0
+    for package in sorted(set(found)):
+        out.write("Native module: %s (compiled on this device)\n" % os.path.relpath(package, folder))
+        out.flush()
+        if build(package, out, err) != 0:
+            status = 1
+    if found and status == 0:
+        out.write("Open a new window (Nyxian signs new modules there if needed) and require() them.\n")
+    return status
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    command = argv[0] if argv else "rebuild"
+    if command in ("rebuild", "build", "configure", "install"):
+        if command == "configure":
+            return 0
+        return build(os.getcwd(), sys.stdout, sys.stderr)
+    if command == "clean":
+        import shutil
+        shutil.rmtree(os.path.join(os.getcwd(), "build"), ignore_errors=True)
+        return 0
+    if command == "all":
+        return build_tree(os.getcwd(), sys.stdout, sys.stderr)
+    sys.stdout.write("usage: node-gyp rebuild|build|clean|all   (all: every package in node_modules)\n")
+    return 0 if command in ("-h", "--help", "help") else 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+"""#,
         "nyxian_shell.py": #"""
 # Nyxian Shell: a small shell for Nyxian's terminal, written in Python (iOS
 # has no /bin/sh for apps). Built-in commands (ls, cd, cat, grep, cp, mv, rm,
@@ -5596,6 +5873,36 @@ def b_jar(args, inp, out, err):
     return 0
 
 
+# npm install: no install scripts (they start processes, which iOS does not allow); afterwards
+# the packages with a binding.gyp are compiled here by nyxian_gyp (2.29.0, needs proper testing)
+_NPM_INSTALLS = {"install", "i", "in", "ins", "inst", "insta", "instal", "isnt", "isntall", "add", "ci",
+                 "clean-install", "rebuild", "rb", "update", "up", "upgrade"}
+_AFTER_PROGRAM = []
+
+
+def _npm_native(args):
+    words = [a for a in args if not a.startswith("-")]
+    if words and words[0] in _NPM_INSTALLS and "--ignore-scripts" not in args and "--global" not in args and "-g" not in args:
+        _AFTER_PROGRAM.append(("gyp", os.getcwd()))
+        return list(args) + ["--ignore-scripts"]
+    return args
+
+
+def _after_program(status):
+    """What a program asked for once it ended well (npm install: native modules)."""
+    status_out = status
+    while _AFTER_PROGRAM:
+        kind, folder = _AFTER_PROGRAM.pop(0)
+        if kind == "gyp" and status == 0:
+            try:
+                import nyxian_gyp
+                status_out = nyxian_gyp.build_tree(folder, sys.stdout, sys.stderr) or status_out
+            except Exception as error:
+                sys.stderr.write("native modules: %s\n" % error)
+                status_out = 1
+    return status_out
+
+
 def _node_command(name, args):
     """node, npm, npx, corepack — or a command npm installed. None if not one."""
     node = _node()
@@ -5611,6 +5918,8 @@ def _node_command(name, args):
             if found:
                 return _script_command(found, args[1:]) or [found] + args[1:]
             return "npx:" + args[0]
+        if name == "npm":
+            args = _npm_native(args)
         return [node, os.path.join(home, _NODE_TOOLS[name])] + args
     found = _node_bin(name) if node else None
     if found:
@@ -6275,6 +6584,17 @@ def b_cxx(args, inp, out, err):
     return cc_run(args, out, err, cxx=True)
 
 
+def b_node_gyp(args, inp, out, err):
+    """node-gyp rebuild / build / clean / all: native Node.js modules compiled by Nyxian (nyxian_gyp)."""
+    import nyxian_gyp
+    command = args[0] if args else "rebuild"
+    if command in ("rebuild", "build", "install"):
+        return nyxian_gyp.build(os.getcwd(), out, err)
+    if command == "all":
+        return nyxian_gyp.build_tree(os.getcwd(), out, err)
+    return nyxian_gyp.main(args)
+
+
 def b_pip(args, inp, out, err):
     python = sys.executable
     return None, [python, "-m", "nyxian_pip"] + args
@@ -6289,6 +6609,7 @@ BUILTINS = {
     "kill": b_kill, "help": b_help, "source": b_source, ".": b_source, "sh": b_source, "bash": b_source,
     "jar": b_jar, "iosbuild": b_iosbuild,
     "clang": b_cc, "cc": b_cc, "gcc": b_cc, "clang++": b_cxx, "c++": b_cxx, "g++": b_cxx,
+    "node-gyp": b_node_gyp, "nyxian-gyp": b_node_gyp,
 }
 # changing the shell itself: never in a pipe's thread or the background
 _SHELL_STATE = {"cd", "export", "unset", "exit", "fg", "bg", "jobs", "kill", "history", "clear", "source", ".", "sh", "bash"}
@@ -6666,12 +6987,13 @@ def run_pipeline(pipeline, background, text):
         _jobs.pop(number, None)
         return status or 0
     if background:
+        _AFTER_PROGRAM.clear()
         _out("[%d] %d\n" % (number, job["pids"][-1]))
         return 0
     status = _wait_job(number)
     for thread in waits:
         thread.join(2)
-    return status
+    return _after_program(status)
 
 
 def _builtin_chain(stages):
