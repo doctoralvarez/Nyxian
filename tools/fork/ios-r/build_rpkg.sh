@@ -1,6 +1,12 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 0.11.1
+# Fork doctoralvarez/Nyxian — version 0.12.0
 # Changelog:
+#  - 0.12.0 (2026-12-24 16:04 America/Mazatlan): ps's C code is macOS's own
+#    (mach_vm, IOKit, CoreServices), too much of it missing on iOS even with
+#    the macOS headers. On iOS ps is now its R code only: same functions, no C,
+#    .onLoad does nothing, and a call that needs the system says it is not
+#    available on iOS. processx, callr, pkgbuild and rstan load with it (iOS
+#    runs no other processes anyway). Needs proper testing.
 #  - 0.11.1 (2026-12-24 15:56 America/Mazatlan): rstan: Boost odeint names
 #    members system, which nyxian_ios.h's system() macro rewrote (now off for
 #    rstan/rstanarm). rstanarm: its configure loaded the iOS copies of its
@@ -317,6 +323,24 @@ set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 EOF
 ios_install() {  # pkg tarball
   local pkg="$1" tarball="$2" cargs="" envs=() mv="$MV"
+  # ps on iOS: its R code only (its C is macOS's own); full install, nothing to compile
+  if [ "$pkg" = ps ]; then
+    local d="$T/ps-ios"; rm -rf "$d"; mkdir -p "$d"; tar -xzf "$tarball" -C "$d" || return 1
+    rm -rf "$d/ps/src" "$d/ps/configure" "$d/ps/configure.win" "$d/ps/cleanup"
+    sed -i '' -e '/^useDynLib/d' "$d/ps/NAMESPACE"
+    sed -i '' -e '/^NeedsCompilation/d' "$d/ps/DESCRIPTION"; echo "NeedsCompilation: no" >> "$d/ps/DESCRIPTION"
+    cat > "$d/ps/R/zzz-ios.R" <<'RS'
+# Fork doctoralvarez/Nyxian: ps on iOS has no C code (an iOS app runs no other processes)
+.onLoad <- function(libname, pkgname) invisible()
+.Call <- function(.NAME, ...) stop("ps: not available on iOS", call. = FALSE)
+RS
+    # with a Collate field, zzz-ios.R goes last in it, so these definitions win
+    if grep -q '^Collate:' "$d/ps/DESCRIPTION"; then
+      awk 'BEGIN{c=0} /^Collate:/{c=1} c&&/^[A-Za-z]+:/&&!/^Collate:/{if(!done){print "    '\''zzz-ios.R'\''";done=1};c=0} {print} END{if(c&&!done)print "    '\''zzz-ios.R'\''"}' "$d/ps/DESCRIPTION" > "$d/desc" && mv "$d/desc" "$d/ps/DESCRIPTION"
+    fi
+    R_LIBS="$HOSTLIB" "$HOST/bin/R" CMD INSTALL --no-test-load --library="$IOSLIB" "$d/ps"
+    local status=$?; rm -rf "$d"; return $status
+  fi
   case "$pkg" in
     # Stan packages ask RcppParallel for TBB; R would load its iOS copy on the Mac and fail: given here
     rstan|rstanarm)
@@ -329,10 +353,6 @@ ios_install() {  # pkg tarball
         echo "CPPFLAGS += -I$T/RcppParallel-ios/include -DRCPP_PARALLEL_USE_TBB=1 -DTBB_INTERFACE_NEW -DNYXIAN_NO_SYSTEM_MACRO"
         echo "LDFLAGS += -L$IOSLIB/StanHeaders/lib -L$T/RcppParallel-ios/lib -ltbb -Wl,-rpath,@loader_path/../../RcppParallel/lib"
       } > "$mv" ;;
-    # headers iOS lacks (its libSystem has the functions): the macOS SDK's, after iOS's. Needs proper testing
-    ps)
-      mv="$T/Makevars-ios-ps"
-      { cat "$MV"; M=$(xcrun --sdk macosx --show-sdk-path); echo "CPPFLAGS += -idirafter $M/usr/include -iframework $M/System/Library/Frameworks"; } > "$mv" ;;
     xml2) envs+=("INCLUDE_DIR=$SDK/usr/include/libxml2" "LIB_DIR=$SDK/usr/lib") ;;
     stringi) cargs="--disable-pkg-config" ;;
     # its configure downloads Homebrew's Mac libuv (autobrew); the bundled one builds for iOS
