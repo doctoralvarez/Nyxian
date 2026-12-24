@@ -1,6 +1,12 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 0.2.0
+# Fork doctoralvarez/Nyxian — version 0.3.0
 # Changelog:
+#  - 0.3.0 (2026-12-23 19:46 America/Mazatlan): Node 22 compiled whole on
+#    GitHub's Mac (98 min) and only nodejs-mobile's last step failed: its Xcode
+#    project and copy list name Node 18's libraries (libbase64.a is gone in
+#    Node 22). Now configure + make run here (no "make clean": with ccache and
+#    a kept tree only what changed is rebuilt) and NodeMobile is linked here
+#    from every library Node 22 makes, with node_start (NodeMobile.cpp).
 #  - 0.2.0 (2026-12-23 16:07 America/Mazatlan): host tools (node_js2c and its
 #    libraries) built for macOS, not iOS: common.gypi gets a _toolset=="host"
 #    override like V8's toolchain.gypi (an iOS node_js2c was killed on the Mac,
@@ -75,7 +81,10 @@ echo ">>> building Node.js for iOS arm64 (this is the long part)"
 cd "$SRC"
 start=$(date +%s)
 set +e
-./tools/ios_framework_prepare.sh arm64 > "$WORK/build.log" 2>&1 &
+( GYP_DEFINES="target_arch=arm64 host_os=mac target_os=ios" ./configure \
+    --dest-os=ios --dest-cpu=arm64 --with-intl=none --cross-compiling --enable-static \
+    --openssl-no-asm --v8-options=--jitless --without-node-code-cache --without-node-snapshot \
+  && GYP_DEFINES="target_arch=arm64 host_os=mac target_os=ios" make -j"$(getconf _NPROCESSORS_ONLN)" ) > "$WORK/build.log" 2>&1 &
 pid=$!
 # a line every 2 minutes so the log shows it is alive
 while kill -0 "$pid" 2>/dev/null; do
@@ -93,8 +102,26 @@ if [ "$status" -ne 0 ]; then
   exit "$status"
 fi
 
-LIB="$SRC/out_ios_arm64/iphoneos-arm64/Release-iphoneos/NodeMobile.framework/NodeMobile"
-[ -f "$LIB" ] || { echo "no NodeMobile built at $LIB"; find "$SRC/out_ios_arm64" -maxdepth 4 | head -40; exit 1; }
+echo ">>> NodeMobile (our own link)"
+WORK_NM="$WORK/nodemobile"
+# --- NodeMobile: our own link (nodejs-mobile's Xcode project lists Node 18's libraries; Node 22 has others) ---
+SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+LIBS=$(ls out/Release/*.a | grep -vE '/lib(gtest|gtest_main|benchmark)[^/]*\.a$')
+echo "   libraries: $(echo $LIBS | wc -w | tr -d ' ')"
+mkdir -p "$WORK_NM/NodeMobile.framework"
+xcrun -sdk iphoneos clang++ -c -x objective-c++ tools/ios-framework/NodeMobile/NodeMobile.cpp \
+  -arch arm64 -isysroot "$SDK" -miphoneos-version-min=14.0 -std=gnu++20 -O2 -o "$WORK_NM/NodeMobile.o"
+set +e
+xcrun -sdk iphoneos clang++ -dynamiclib -arch arm64 -isysroot "$SDK" -miphoneos-version-min=14.0 \
+  -install_name @rpath/NodeMobile.framework/NodeMobile \
+  -o "$WORK_NM/NodeMobile.framework/NodeMobile" "$WORK_NM/NodeMobile.o" \
+  -Wl,-all_load $LIBS -framework Foundation -framework CoreFoundation -lc++ > "$WORK_NM/link.log" 2>&1
+link_status=$?
+set -e
+grep -vE "warning: -no_pie|ld: warning: object file .* was built for newer" "$WORK_NM/link.log" | tail -40
+[ "$link_status" -eq 0 ] || { echo "!! link of NodeMobile failed ($link_status)"; exit "$link_status"; }
+LIB="$WORK_NM/NodeMobile.framework/NodeMobile"
+nm -gU "$LIB" | grep -q " _node_start$" || { echo "!! node_start is not in NodeMobile"; exit 1; }
 file "$LIB"
 
 echo ">>> npm and corepack (Node v$NODE_VER for macOS)"
