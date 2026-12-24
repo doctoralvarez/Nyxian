@@ -1,6 +1,9 @@
 'use strict';
-// Fork doctoralvarez/Nyxian - version 1.0.0
+// Fork doctoralvarez/Nyxian - version 1.1.0
 // Changelog:
+//  - 1.1.0 (2026-12-24 15:45 America/Mazatlan): the "Type Stripping is an
+//    experimental feature" warning is no longer printed: here .ts files go
+//    through TypeScript, not Node's stripper. Other warnings are untouched.
 //  - 1.0.0 (2026-12-24 11:52 America/Mazatlan): Node 22 without JIT has no
 //    WebAssembly, and three built-in parts need it: undici (fetch, WebSocket:
 //    its HTTP parser llhttp is WebAssembly; just touching fetch or Response
@@ -16,6 +19,14 @@
 //    With JIT (WebAssembly present) nothing here is loaded. Needs proper testing.
 
 if (typeof WebAssembly === 'undefined') {
+  // .ts here goes through TypeScript (below), so Node's type-stripping warning says nothing useful
+  const emitWarning = process.emitWarning;
+  process.emitWarning = function (warning, ...rest) {
+    const text = typeof warning === 'string' ? warning : (warning && warning.message) || '';
+    if (/Type Stripping is an experimental feature/.test(text)) return;
+    return emitWarning.call(this, warning, ...rest);
+  };
+
     // 1. undici compiles llhttp when it is first loaded; without WebAssembly that
     //    promise rejects and, unhandled, ends the process. Only that one is ignored.
     const isLlhttp = (e) => e && e.name === 'ReferenceError' && /WebAssembly/.test(String(e.message)) &&

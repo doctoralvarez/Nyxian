@@ -12,6 +12,8 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
   or internet. They are signed with Python after an update. Downloads are kept on
   the Mac, so each build fetches only new or changed packages. The IPA grows by
   about 365 MB. Needs proper testing.
+- Node: `--experimental-strip-types` no longer prints Node's "experimental"
+  warning (.ts already goes through TypeScript here).
 
 ## 2.28.3 — 2026-12-24 14:12 (America/Mazatlan)
 
