@@ -5,6 +5,14 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.28.3 — 2026-12-24 14:12 (America/Mazatlan)
+
+- TypeScript without JIT, for real this time: 2.28.2 still came out without
+  typescript.js (the download from npm's registry failed on the Mac that
+  built it). TypeScript 6.0.3 (Apache-2.0) now lives in this repository
+  (tools/fork/vendor) and goes into Node's runtime with no download.
+  Needs proper testing.
+
 ## 2.28.2 — 2026-12-24 13:43 (America/Mazatlan)
 
 - TypeScript without JIT really included: 2.28.1 came out without
