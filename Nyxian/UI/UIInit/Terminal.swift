@@ -21,8 +21,9 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.14.1
+ Fork doctoralvarez/Nyxian — version 1.14.2
  Changelog:
+  - 1.14.2 (2026-12-24 17:20 America/Mazatlan): no jobs is an error (clang ended 0 with nothing done).
   - 1.14.1 (2026-12-24 16:53 America/Mazatlan): isValid is a DarwinBoolean (build error).
   - 1.14.0 (2026-12-24 16:33 America/Mazatlan): clang, cc, c++ in Nyxian Shell
     (ESC ] 7770 ; nyxian-cc ; request BEL): the shell writes the arguments to a
@@ -1212,6 +1213,10 @@ enum ForkShellClang {
             }
             guard let jobs = (createJobs(kCFAllocatorDefault, driver)?.takeRetainedValue() as NSArray?) as? [MDKJob] else {
                 output = "clang: nothing to do (check the arguments)\n"
+                return
+            }
+            if jobs.isEmpty {
+                output = "clang: error: nothing to compile (no input files, an input that does not exist, or an unknown option)\n"
                 return
             }
             var ok = true

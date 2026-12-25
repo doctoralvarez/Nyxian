@@ -5,6 +5,15 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.29.1 — 2026-12-24 17:20 (America/Mazatlan)
+
+- Nyxian Shell has `printf` (it was missing, so `printf '…' > h.c` made no file) and `echo -e`.
+- `clang` reports an input file that does not exist, and a run with nothing to compile is an error
+  (2.29.0 ended "well" having done nothing, so `&& ./h` ran a program that was not there).
+- Python downloads (urllib and friends) verify HTTPS with pip's certificates (SSL_CERT_FILE):
+  they failed with CERTIFICATE_VERIFY_FAILED.
+- Node: the `--experimental-strip-types` warning is really gone (preload 1.2.0).
+
 ## 2.29.0 — 2026-12-24 16:38 (America/Mazatlan)
 
 - C, C++ and Objective-C in Nyxian Shell: `clang`, `cc`, `gcc`, `c++`, `clang++`, `g++`. The shell

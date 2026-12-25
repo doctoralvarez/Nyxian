@@ -21,8 +21,12 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.59.0
+ Fork doctoralvarez/Nyxian — version 1.60.0
  Changelog:
+  - 1.60.0 (2026-12-24 17:20 America/Mazatlan): Nyxian Shell: printf (it was missing: printf '…' > h.c
+    made no file) and echo -e; clang says when an input file does not exist (it ended "well" with
+    nothing done). Every python3 gets pip's certificates (SSL_CERT_FILE): urllib downloads failed
+    with CERTIFICATE_VERIFY_FAILED.
   - 1.59.0 (2026-12-24 16:38 America/Mazatlan): Nyxian Shell compiles C, C++ and Objective-C:
     clang, cc, gcc, c++, clang++, g++ (the shell asks Nyxian, which compiles with
     the compiler it builds apps with and signs what it links). node-gyp rebuild /
@@ -6038,11 +6042,55 @@ def b_cat(args, inp, out, err):
     return 0
 
 
+def _unescape(text):
+    """Backslash escapes as printf and echo -e read them: \\n \\t \\\\ \\" \\0NNN \\xHH."""
+    import codecs
+    try:
+        return codecs.decode(text.encode("latin-1", "backslashreplace"), "unicode_escape")
+    except Exception:
+        return text.replace("\\n", "\n").replace("\\t", "\t").replace("\\\\", "\\")
+
+
 def b_echo(args, inp, out, err):
-    newline = True
-    if args and args[0] == "-n":
-        newline, args = False, args[1:]
-    out.write(" ".join(args) + ("\n" if newline else ""))
+    newline, escapes = True, False
+    while args and args[0] in ("-n", "-e", "-ne", "-en", "-E"):
+        flag = args[0]
+        newline = newline and "n" not in flag
+        escapes = ("e" in flag) or (escapes and flag != "-E")
+        args = args[1:]
+    text = " ".join(args)
+    out.write((_unescape(text) if escapes else text) + ("\n" if newline else ""))
+    return 0
+
+
+def b_printf(args, inp, out, err):
+    """printf FORMAT [ARGS…]: %s %d %i %f %x %o %c %%, and backslash escapes."""
+    if not args:
+        return _err("printf", "usage: printf FORMAT [ARGUMENTS...]", err)
+    fmt, values = _unescape(args[0]), list(args[1:])
+    pattern = re.compile(r"%([-+ 0#]*\d*(?:\.\d+)?)([sdifxXoceEgG%])")
+    def render(values):
+        def one(m):
+            flags, kind = m.group(1), m.group(2)
+            if kind == "%":
+                return "%"
+            value = values.pop(0) if values else ("" if kind in "sc" else "0")
+            try:
+                if kind in "di":
+                    return ("%" + flags + "d") % int(float(value))
+                if kind in "xXo":
+                    return ("%" + flags + kind) % int(float(value))
+                if kind in "feEgG":
+                    return ("%" + flags + kind) % float(value)
+                if kind == "c":
+                    return str(value)[:1]
+            except ValueError:
+                return str(value)
+            return ("%" + flags + "s") % value
+        return pattern.sub(one, fmt)
+    out.write(render(values))
+    while values and pattern.search(fmt):  # the format again for the arguments left, as printf does
+        out.write(render(values))
     return 0
 
 
@@ -6526,11 +6574,19 @@ def cc_run(args, out, err, cxx=False):
     """Compiles with Nyxian's compiler; returns the exit status. Also used by nyxian-gyp."""
     import json
     cwd = os.getcwd()
+    absolute = _cc_absolute(list(args), cwd)
+    missing = [a for a in absolute if a.startswith("/") and os.path.splitext(a)[1].lower() in
+               (".c", ".cc", ".cpp", ".cxx", ".c++", ".m", ".mm", ".s", ".o", ".a") and not os.path.exists(a)
+               and not (absolute.index(a) > 0 and absolute[absolute.index(a) - 1] in ("-o", "-MF"))]
+    if missing:
+        for path in missing:
+            err.write("clang: error: no such file or directory: '%s'\n" % os.path.relpath(path, cwd))
+        return 1
     folder = os.path.join(os.environ.get("TMPDIR") or os.path.expanduser("~/tmp"), "nyxian-cc")
     os.makedirs(folder, exist_ok=True)
     request = os.path.join(folder, "%d-%d.json" % (os.getpid(), int(time.time() * 1000000)))
     with open(request, "w") as f:
-        json.dump({"args": _cc_absolute(list(args), cwd), "cwd": cwd, "cxx": bool(cxx)}, f)
+        json.dump({"args": absolute, "cwd": cwd, "cxx": bool(cxx)}, f)
     note = ("\x1b]7770;nyxian-cc;%s\x07" % request).encode("utf-8")
     try:
         tty = os.open("/dev/tty", os.O_WRONLY)
@@ -6602,6 +6658,7 @@ def b_pip(args, inp, out, err):
 
 BUILTINS = {
     "ls": b_ls, "cd": b_cd, "pwd": b_pwd, "cat": b_cat, "echo": b_echo, "mkdir": b_mkdir, "rm": b_rm,
+    "printf": b_printf,
     "rmdir": b_rmdir, "cp": b_cp, "mv": b_mv, "touch": b_touch, "head": b_head, "tail": b_tail, "wc": b_wc,
     "grep": b_grep, "find": b_find, "tree": b_tree, "sort": b_sort, "env": b_env, "export": b_export,
     "unset": b_unset, "which": b_which, "clear": b_clear, "history": b_history, "sleep": b_sleep,
@@ -8756,6 +8813,9 @@ if os.environ.get("NYXIAN_TERMINAL") == "1":
             /* fork: Nyxian Shell shows it when a program cannot start */
             "NYXIAN_SIGNING_REPORT": ForkSigningReport.file.path,
             "PYTHONUNBUFFERED": "1",
+            /* fork 1.60.0: Python on iOS has no certificate store; urllib, curl-like scripts and requests use pip's */
+            "SSL_CERT_FILE": sitePackages.appendingPathComponent("pip/_vendor/certifi/cacert.pem").path,
+            "REQUESTS_CA_BUNDLE": sitePackages.appendingPathComponent("pip/_vendor/certifi/cacert.pem").path,
             "PIP_DISABLE_PIP_VERSION_CHECK": "1",
             /* iOS builds of numpy, Pillow, … (BeeWare's index) and scipy, scikit-learn, … (Flet's index of mobile wheels) */
             "PIP_EXTRA_INDEX_URL": "https://pypi.anaconda.org/beeware/simple https://pypi.flet.dev",
