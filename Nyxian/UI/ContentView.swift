@@ -21,8 +21,12 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.60.0
+ Fork doctoralvarez/Nyxian — version 1.61.0
  Changelog:
+  - 1.61.0 (2026-12-25 16:16 America/Mazatlan): nyxian_gyp 1.1.0: binding.gyp loads with npm's gyp
+    (2.29.1: "name 'depth' is not defined"; then subprocess.run, Load's 4 results), settings taken
+    from the Release configuration (defines, include_dirs, xcode_settings) and process.versions.node
+    answered. Tried with a copy of bcrypt's binding.gyp.
   - 1.60.0 (2026-12-24 17:20 America/Mazatlan): Nyxian Shell: printf (it was missing: printf '…' > h.c
     made no file) and echo -e; clang says when an input file does not exist (it ended "well" with
     nothing done). Every python3 gets pip's certificates (SSL_CERT_FILE): urllib downloads failed
@@ -5107,7 +5111,9 @@ if __name__ == "__main__":
     main()
 """#,
         "nyxian_gyp.py": #"""
-# Fork doctoralvarez/Nyxian - nyxian_gyp 1.0.0
+# Fork doctoralvarez/Nyxian - nyxian_gyp 1.1.0
+# 1.1.0 (2026-12-25 16:12 America/Mazatlan): gyp's options built with type() (a class body could not
+#   see the folder: "name 'depth' is not defined"); <!(node -p process.versions.node...) answered.
 # node-gyp for Nyxian: builds a Node.js native module (binding.gyp) with Nyxian's compiler (clang through
 # the shell's cc_run), in this process: no make, no sh, no node child processes (iOS starts none).
 # gyp itself is npm's own copy (node-gyp's gyp, in the Node runtime); its <!(...) commands are answered
@@ -5127,6 +5133,14 @@ _DROP = re.compile(r"^(-arch|-mmacosx-version-min|-mmacos-version-min|-isysroot|
 
 def _home():
     return os.environ.get("NYXIAN_NODE_HOME", "")
+
+
+def _node_version():
+    try:
+        with open(os.path.join(_home(), "VERSION")) as f:
+            return f.read().strip().lstrip("v") or "22.9.0"
+    except OSError:
+        return "22.9.0"
 
 
 def _gyp_module():
@@ -5155,6 +5169,11 @@ def _package_dir(name, start):
 def _answer(command, cwd):
     """What `node -p/-e "require('x')..."` would print, for the packages binding.gyp files ask."""
     text = command if isinstance(command, str) else " ".join(command)
+    if "process.version" in text:  # process.versions.node(.split(".")[0]) / process.version
+        version = _node_version()
+        if "split" in text and "[0]" in text:
+            return version.split(".")[0]
+        return ("v" + version) if "process.version)" in text or text.rstrip('"\' ').endswith("process.version") else version
     m = re.search(r"""require\(\s*['"]([^'"]+)['"]\s*\)((?:\.[A-Za-z_]+)*)""", text)
     if not m or "node" not in text.split()[0]:
         raise RuntimeError("cannot run '%s' on iOS (no child processes)" % text)
@@ -5214,6 +5233,13 @@ class _FakeSubprocess:
     def call(*a, **k):
         return 1
 
+    @staticmethod
+    def run(args, **kwargs):
+        p = _FakePopen(args, **kwargs)
+        if p.returncode:
+            sys.stderr.write("node-gyp: %s\n" % p._err.decode())
+        return type("Completed", (), {"returncode": p.returncode, "stdout": p._out, "stderr": p._err})()
+
 
 def _load(build_file):
     gyp = _gyp_module()
@@ -5234,18 +5260,13 @@ def _load(build_file):
         "INTERMEDIATE_DIR": os.path.join(depth, "build", "Release", "obj"),
         "visibility": "default", "clang": 1, "python": "python3", "napi_build_version": "9",
     }
-    class Options:
-        generator_output = None
-        suffix = ""
-        toplevel_dir = depth
-        depth = depth
-        defines = []
-        includes = []
-        generator_flags = []
+    Options = type("Options", (), {"generator_output": None, "suffix": "", "toplevel_dir": depth, "depth": depth,
+                                   "defines": [], "includes": [], "generator_flags": []})
     params = {"options": Options, "generator_flags": {}, "cwd": depth, "build_files_arg": [build_file],
-              "gyp_binary": "gyp", "home_dot_gyp": None, "target_arch": "arm64", "flavor": "linux", "parallel": False}
-    flat, targets, data = gyp.Load([build_file], "make", default_variables=variables, includes=includes,
-                                   depth=depth, params=params, check=False, circular_check=False)
+              "gyp_binary": "gyp", "home_dot_gyp": None, "target_arch": "arm64", "flavor": "linux", "parallel": False, "root_targets": None}
+    loaded = gyp.Load([build_file], "make", default_variables=variables, includes=includes,
+                      depth=depth, params=params, check=False, circular_check=False)
+    flat, targets = loaded[-3], loaded[-2]   # [generator,] flat_list, targets, data
     return flat, targets
 
 
@@ -5297,7 +5318,10 @@ def build(folder, out, err):
     objects_of = {}
     status = 0
     for qualified in flat:  # dependencies first
-        target = targets[qualified]
+        target = dict(targets[qualified])
+        # gyp keeps defines, include_dirs, cflags, xcode_settings... in each configuration: Release's
+        config = target.get("configurations", {}).get(target.get("default_configuration", "Release"), {})
+        target.update(config)
         gyp_file = qualified.split(":")[0]
         base = os.path.dirname(gyp_file) if os.path.isabs(gyp_file) else os.path.join(folder, os.path.dirname(gyp_file))
         name = target.get("target_name", "target")
