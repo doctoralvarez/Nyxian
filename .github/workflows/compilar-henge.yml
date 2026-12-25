@@ -8,7 +8,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: compilar-henge
+  group: compilar-henge-b
   cancel-in-progress: true
 jobs:
   build:
