@@ -1,5 +1,7 @@
-# Fork doctoralvarez/Nyxian - version 1.0.0
+# Fork doctoralvarez/Nyxian - version 1.0.1
 # Changelog:
+#  - 1.0.1 (2026-12-24 17:53 America/Mazatlan): the delayed shut down is no longer ended with the job
+#    (the runner stops processes a job leaves behind unless RUNNER_TRACKING_ID is empty).
 #  - 1.0.0 (2026-12-24 17:51 America/Mazatlan): turns your Mac (the macOS VM in Henge) off from GitHub,
 #    like  > Shut Down: Actions > "Apagar mi Mac" > Run workflow. Runs on your runner; nothing else.
 name: Apagar mi Mac
@@ -19,5 +21,5 @@ jobs:
         run: |
           echo "Apagando $(scutil --get ComputerName 2>/dev/null || hostname) a las $(TZ=America/Mazatlan date '+%H:%M') (Mazatlan)"
           # in a moment, so this job can finish and report before the runner goes away
-          nohup sh -c 'sleep 8; osascript -e "tell application \"System Events\" to shut down" || sudo -n shutdown -h now' >/dev/null 2>&1 &
+          RUNNER_TRACKING_ID="" nohup sh -c 'sleep 8; osascript -e "tell application \"System Events\" to shut down" || sudo -n shutdown -h now' >/dev/null 2>&1 &
           echo "Shut down requested"
