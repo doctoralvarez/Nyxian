@@ -21,8 +21,11 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.14.2
+ Fork doctoralvarez/Nyxian — version 1.15.0
  Changelog:
+  - 1.15.0 (2026-12-24 17:25 America/Mazatlan): a program clang links is signed like python3 (full
+    signature and NXT2 entitlements: file sandbox paths, spawn, get-task-allow): with none, Nyxian's
+    posix_spawn could not start it ("Input/output error"). Libraries keep the signature pip's get.
   - 1.14.2 (2026-12-24 17:20 America/Mazatlan): no jobs is an error (clang ended 0 with nothing done).
   - 1.14.1 (2026-12-24 16:53 America/Mazatlan): isValid is a DarwinBoolean (build error).
   - 1.14.0 (2026-12-24 16:33 America/Mazatlan): clang, cc, c++ in Nyxian Shell
@@ -1261,11 +1264,29 @@ enum ForkShellClang {
         else if let attached = args.first(where: { $0.hasPrefix("-o") && $0.count > 2 }) { path = String(attached.dropFirst(2)) }
         let url = path.hasPrefix("/") ? URL(fileURLWithPath: path) : URL(fileURLWithPath: cwd).appendingPathComponent(path)
         guard let handle = try? FileHandle(forReadingFrom: url) else { return }
-        let magic = handle.readData(ofLength: 4)
+        let header = handle.readData(ofLength: 16)
         try? handle.close()
-        guard magic.count == 4, [Data([0xcf, 0xfa, 0xed, 0xfe]), Data([0xca, 0xfe, 0xba, 0xbe])].contains(magic) else { return }
-        if LCUtils.signMachOWithoutPatch(at: url) {
+        guard header.count == 16, header.prefix(4) == Data([0xcf, 0xfa, 0xed, 0xfe]) else { return }
+        let fileType = header.subdata(in: 12..<16).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }
+        if fileType == 2 {  // MH_EXECUTE: a program Nyxian's posix_spawn starts, like python3 and node
+            if LCUtils.signMachO(at: url) {
+                _ = trust_nxt2_sign(url.path, programEntitlements as CFDictionary, true, nil)
+            }
+        } else if LCUtils.signMachOWithoutPatch(at: url) {  // .dylib / .node / bundle: loaded, as pip's modules
             _ = trust_nxt2_sign(url.path, [String: Any]() as CFDictionary, true, nil)
         }
+    }
+
+    /// What a program compiled in the shell may touch (Nyxian gives a program only the paths its NXT2 entitlements
+    /// list; with none, dyld could not even read the program: "could not start (Input/output error)"). Same as python3's.
+    private static var programEntitlements: [String: Any] {
+        [
+            "org.emexlabs.nyxian.get-task-allow": true,
+            "org.emexlabs.nyxian.process.spawn": true,
+            "org.emexlabs.nyxian.sandbox.file.read": [
+                "$(NXROOT)/opt/python", "$(NXROOT)/opt/node", "$(NXROOT)/opt/java", "$(NXROOT)/usr/bin", "$(NXROOT)/var/mobile"
+            ],
+            "org.emexlabs.nyxian.sandbox.file.read-write": ["$(NXROOT)/var/mobile"]
+        ]
     }
 }

@@ -13,6 +13,8 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 - Python downloads (urllib and friends) verify HTTPS with pip's certificates (SSL_CERT_FILE):
   they failed with CERTIFICATE_VERIFY_FAILED.
 - Node: the `--experimental-strip-types` warning is really gone (preload 1.2.0).
+- Programs linked by `clang` get python3's kind of signature and entitlements, so they start
+  (2.29.0: "could not start (Input/output error)").
 
 ## 2.29.0 — 2026-12-24 16:38 (America/Mazatlan)
 
