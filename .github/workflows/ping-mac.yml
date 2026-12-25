@@ -1,0 +1,21 @@
+# Fork doctoralvarez/Nyxian - version 1.0.0
+# Changelog:
+#  - 1.0.0 (2026-12-24 17:57 America/Mazatlan): is your Mac (the macOS VM in Henge) on? A job on each of your
+#    two runners that only prints its name and the time. Waiting in the queue = that runner is off.
+#    Cancel the run if your Mac is off (it waits at most 10 minutes).
+name: Ping mi Mac
+
+on:
+  workflow_dispatch:
+
+jobs:
+  nyxian:
+    runs-on: [self-hosted, nyxian]
+    timeout-minutes: 2
+    steps:
+      - run: echo "Runner $RUNNER_NAME encendido · $(TZ=America/Mazatlan date '+%H:%M') Mazatlan · $(uptime)"
+  henge:
+    runs-on: [self-hosted, henge]
+    timeout-minutes: 2
+    steps:
+      - run: echo "Runner $RUNNER_NAME encendido · $(TZ=America/Mazatlan date '+%H:%M') Mazatlan · $(uptime)"
