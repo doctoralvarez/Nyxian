@@ -1,0 +1,23 @@
+# Fork doctoralvarez/Nyxian - version 1.0.0
+# Changelog:
+#  - 1.0.0 (2026-12-24 17:51 America/Mazatlan): turns your Mac (the macOS VM in Henge) off from GitHub,
+#    like  > Shut Down: Actions > "Apagar mi Mac" > Run workflow. Runs on your runner; nothing else.
+name: Apagar mi Mac
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: apagar-mac
+
+jobs:
+  apagar:
+    runs-on: [self-hosted, nyxian]
+    timeout-minutes: 5
+    steps:
+      - name: Shut down macOS
+        run: |
+          echo "Apagando $(scutil --get ComputerName 2>/dev/null || hostname) a las $(TZ=America/Mazatlan date '+%H:%M') (Mazatlan)"
+          # in a moment, so this job can finish and report before the runner goes away
+          nohup sh -c 'sleep 8; osascript -e "tell application \"System Events\" to shut down" || sudo -n shutdown -h now' >/dev/null 2>&1 &
+          echo "Shut down requested"
