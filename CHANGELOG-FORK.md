@@ -14,6 +14,8 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 ## 2.30.1 — 2026-12-26 14:34 (America/Mazatlan)
 - sharp 0.35.6 comes with Nyxian, with its iOS native module (node-addons.yml builds it on your Mac over the
   iOS libvips 8.18.8; glib, cairo, pixman, lcms2, expat now build for iOS too). Bundled .node files are signed.
+- Fonts for canvas: FONTCONFIG_FILE with the iPad's fonts plus ~/fonts (copy .ttf/.otf/.ttc there from Files);
+  canvas' registerFont() loads a font file from anywhere.
   Needs proper testing.
 ## 2.30.0 — 2026-12-26 12:47 (America/Mazatlan)
 - npm packages come with Nyxian: simple-statistics, jstat, arquero, papaparse, exceljs, citation-js (DOI, CSL

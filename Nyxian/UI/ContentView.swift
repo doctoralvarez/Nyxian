@@ -21,8 +21,11 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.63.1
+ Fork doctoralvarez/Nyxian — version 1.64.0
  Changelog:
+  - 1.64.0 (2026-12-26 14:46 America/Mazatlan): fontconfig for Node's native modules (canvas): FONTCONFIG_FILE points at
+    ~/.config/fontconfig/fonts.conf, which lists the iPad's fonts and ~/fonts (your .ttf/.otf/.ttc,
+    rescanned every 30 s; more settings can go in ~/.config/fontconfig/conf.d).
   - 1.63.1 (2026-12-26 14:34 America/Mazatlan): .node files inside the bundled npm packages (sharp's iOS module) are
     signed with NodeMobile, like those in lib/nyxian.
   - 1.63.0 (2026-12-26 12:47 America/Mazatlan): npm packages that come with Nyxian (node/lib/nyxian_modules) are in
@@ -9675,10 +9678,40 @@ enum ForkNode {
     }
 
     /// What node, npm and Nyxian Shell need to find Node.js and its packages.
+    /// fork 1.64.0: fontconfig for native modules that draw text (canvas): the iPad's own fonts plus
+    /// ~/fonts, where any .ttf/.otf/.ttc copied from Files is picked up (rescanned every 30 s).
+    /// Writes ~/.config/fontconfig/fonts.conf (only when it changed) and returns its path.
+    static func fontConfig() -> String {
+        let fm = FileManager.default
+        let fonts = userHome.appendingPathComponent("fonts")
+        let cache = userHome.appendingPathComponent(".cache/fontconfig")
+        let folder = userHome.appendingPathComponent(".config/fontconfig")
+        for url in [fonts, cache, folder] { try? fm.createDirectory(at: url, withIntermediateDirectories: true) }
+        let conf = folder.appendingPathComponent("fonts.conf")
+        let xml = """
+        <?xml version="1.0"?>
+        <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+        <!-- written by Nyxian: the iPad's fonts and your own in ~/fonts -->
+        <fontconfig>
+          <dir>/System/Library/Fonts</dir>
+          <dir>\(fonts.path)</dir>
+          <include ignore_missing="yes">\(folder.appendingPathComponent("conf.d").path)</include>
+          <cachedir>\(cache.path)</cachedir>
+          <config><rescan><int>30</int></rescan></config>
+        </fontconfig>
+
+        """
+        if (try? String(contentsOf: conf, encoding: .utf8)) != xml {
+            try? xml.write(to: conf, atomically: true, encoding: .utf8)
+        }
+        return conf.path
+    }
+
     static func environment(launcher: String) -> [String: String] {
         let tmp = userHome.appendingPathComponent("tmp")
         try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         return [
+            "FONTCONFIG_FILE": fontConfig(),
             "NYXIAN_NODE": launcher,
             "NYXIAN_NODE_HOME": home.path,
             /* require() finds packages installed with npm install -g */
