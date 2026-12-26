@@ -1,6 +1,8 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 1.5.2
+# Fork doctoralvarez/Nyxian — version 1.5.3
 # Changelog:
+#  - 1.5.3 (2026-12-26 13:47 America/Mazatlan): the wrap-mode choice is made before meson setup (a case inside
+#    $(...) is a syntax error for macOS's bash 3.2).
 #  - 1.5.2 (2026-12-26 13:35 America/Mazatlan): Meson's 'intl' lookup ignores -I/-L, so glib builds its own
 #    proxy-libintl (--force-fallback-for=intl); a recipe that passes --wrap-mode keeps it.
 #  - 1.5.1 (2026-12-26 13:13 America/Mazatlan): glib needs libintl even without translations ("Dependency
@@ -529,11 +531,13 @@ cpu = 'arm64'
 endian = 'little'
 EOF
   command -v meson >/dev/null || brew install meson
+  local wrap="--wrap-mode=nofallback"
+  case "$opts" in *--wrap-mode*) wrap="" ;; esac
   rm -rf "$WORK/build-meson-$(basename "$prefix")"
   PKG_CONFIG_LIBDIR="$(pc_paths)" PKG_CONFIG_PATH="" \
   # shellcheck disable=SC2086
   meson setup "$WORK/build-meson-$(basename "$prefix")" "$src" --cross-file "$cross" \
-    --prefix "$prefix" --libdir lib --default-library static --buildtype release $(case "$opts" in *--wrap-mode*) ;; *) echo --wrap-mode=nofallback ;; esac) $opts
+    --prefix "$prefix" --libdir lib --default-library static --buildtype release $wrap $opts
   meson install -C "$WORK/build-meson-$(basename "$prefix")"
 }
 
