@@ -5,6 +5,15 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.29.3 — 2026-12-25 20:50 (America/Mazatlan)
+
+- WebAssembly in Node.js without JIT: the wasm3 interpreter (MIT, tools/fork/wasm/wasm3) as a
+  Node-API module, lib/nyxian/nyxian_wasm.node, and the WebAssembly object over it (Module,
+  Instance, Memory with grow, Table, Global, instantiate, instantiateStreaming…), installed by
+  the preload (1.3.0). Slower than V8's JIT, but packages that ship .wasm load. Tried with jitless
+  Node on Linux: imports, exports, memory and its growth, i64 as BigInt, f64, errors from imports.
+  NYXIAN_NO_WASM=1 leaves it out. Needs proper testing.
+
 ## 2.29.2 — 2026-12-25 20:38 (America/Mazatlan)
 
 - Native Node.js modules build by themselves on `npm install` (first one tried on the iPad: bcrypt,

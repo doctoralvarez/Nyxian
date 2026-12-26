@@ -1,0 +1,1 @@
+wasm3 28ecb9a 2026-09-29 18:58:36 +0300 from github.com/wasm3/wasm3 (MIT): core only (no WASI)

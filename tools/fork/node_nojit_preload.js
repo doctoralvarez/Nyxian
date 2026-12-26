@@ -1,6 +1,9 @@
 'use strict';
-// Fork doctoralvarez/Nyxian - version 1.2.0
+// Fork doctoralvarez/Nyxian - version 1.3.0
 // Changelog:
+//  - 1.3.0 (2026-12-25 20:50 America/Mazatlan): WebAssembly without JIT: when lib/nyxian/nyxian_wasm.node is
+//    there, the WebAssembly object comes from nyxian_wasm.js (the wasm3 interpreter; slower than V8's JIT).
+//    fetch keeps using node:http here.
 //  - 1.2.0 (2026-12-24 16:52 America/Mazatlan): the type-stripping warning still showed (2.28.4): Node 22.9
 //    emits it at startup, before this file loads, and prints it a moment later from its 'warning'
 //    listener. That listener is now wrapped, so this one warning is dropped there too.
@@ -142,5 +145,11 @@ if (typeof WebAssembly === 'undefined') {
         };
         Module._extensions['.ts'] = compileTs;
         Module._extensions['.cts'] = compileTs;
+    }
+    // WebAssembly through wasm3 (installed last: everything above decided on "no WebAssembly")
+    const wasmNative = path.join(__dirname, 'nyxian_wasm.node');
+    const wasmJs = path.join(__dirname, 'nyxian_wasm.js');
+    if (fs.existsSync(wasmNative) && fs.existsSync(wasmJs) && process.env.NYXIAN_NO_WASM !== '1') {
+        try { require(wasmJs)(wasmNative); } catch (e) { /* stays without WebAssembly */ }
     }
 }

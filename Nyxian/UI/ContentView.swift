@@ -21,8 +21,10 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.61.1
+ Fork doctoralvarez/Nyxian — version 1.62.0
  Changelog:
+  - 1.62.0 (2026-12-25 20:50 America/Mazatlan): the native modules that come with Node.js
+    (lib/nyxian/*.node, WebAssembly through wasm3) are signed with NodeMobile.
   - 1.61.1 (2026-12-25 20:37 America/Mazatlan): clang in the shell keeps the value of -undefined, -rpath,
     -e, -u and other linker options as is (dynamic_lookup was made a path); nyxian_gyp 1.2.0.
   - 1.61.0 (2026-12-25 16:16 America/Mazatlan): nyxian_gyp 1.1.0: binding.gyp loads with npm's gyp
@@ -9519,6 +9521,14 @@ enum ForkNode {
             let library = home.appendingPathComponent("lib/NodeMobile")
             guard LCUtils.signMachOWithoutPatch(at: library) else { throw Failure.signing("NodeMobile") }
             _ = trust_nxt2_sign(library.path, [String: Any]() as CFDictionary, true, nil)
+            /* fork 1.62.0: native modules that come with Node (lib/nyxian/*.node: WebAssembly through wasm3) */
+            let bundledModules = home.appendingPathComponent("lib/nyxian")
+            for name in (try? fm.contentsOfDirectory(atPath: bundledModules.path)) ?? [] where name.hasSuffix(".node") {
+                let module = bundledModules.appendingPathComponent(name)
+                if LCUtils.signMachOWithoutPatch(at: module) {
+                    _ = trust_nxt2_sign(module.path, [String: Any]() as CFDictionary, true, nil)
+                }
+            }
             progress("Signing node…")
             try? fm.removeItem(at: launcherOriginal)
             try? fm.copyItem(at: launcherURL, to: launcherOriginal)

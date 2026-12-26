@@ -406,6 +406,24 @@ jobs:
           else
             echo "::warning::Node headers $nv not on nyxian-sdk (run the Node.js headers workflow): no native modules"
           fi
+          # 2.29.3: WebAssembly without JIT: the wasm3 interpreter as a Node-API module plus the WebAssembly
+          # object over it (tools/fork/wasm); the preload installs it. ccache keeps the compiled wasm3.
+          # Needs proper testing.
+          if [ -f "$work/node/include/node/node_api.h" ]; then
+            cc_launch=""; command -v ccache >/dev/null 2>&1 && cc_launch="ccache"
+            wobj="$RUNNER_TEMP/nyxian-wasm-obj"; rm -rf "$wobj"; mkdir -p "$wobj"
+            for src in tools/fork/wasm/nyxian_wasm.c tools/fork/wasm/wasm3/m3_*.c; do
+              $cc_launch xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=16.0 -O2 -fPIC -w \
+                -DNODE_GYP_MODULE_NAME=nyxian_wasm -I"$work/node/include/node" -Itools/fork/wasm/wasm3 \
+                -c "$src" -o "$wobj/$(basename "$src").o"
+            done
+            xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=16.0 -bundle -undefined dynamic_lookup \
+              "$wobj"/*.o -o "$work/node/lib/nyxian/nyxian_wasm.node"
+            cp tools/fork/wasm/nyxian_wasm.js "$work/node/lib/nyxian/"
+            echo "WebAssembly (wasm3, no JIT): lib/nyxian/nyxian_wasm.node $(du -h "$work/node/lib/nyxian/nyxian_wasm.node" | cut -f1)"
+          else
+            echo "::warning::no Node headers: no WebAssembly"
+          fi
           rm -f Shared/node-ios.zip
           (cd "$work" && zip -qry "$GITHUB_WORKSPACE/Shared/node-ios.zip" node)
           ls -la Shared/node-ios.zip
