@@ -24,7 +24,7 @@
  Fork doctoralvarez/Nyxian — version 1.62.1
  Changelog:
   - 1.62.1 (2026-12-25 21:10 America/Mazatlan): a comment held a slash-star (in lib/nyxian/ star .node) and opened
-    a nested one: "Unterminated '/*' comment" (2.29.3 did not build).
+    a nested one: "Unterminated comment" (2.29.3 did not build).
   - 1.62.0 (2026-12-25 20:50 America/Mazatlan): the native modules that come with Node.js
     (the .node files in lib/nyxian, WebAssembly through wasm3) are signed with NodeMobile.
   - 1.61.1 (2026-12-25 20:37 America/Mazatlan): clang in the shell keeps the value of -undefined, -rpath,
