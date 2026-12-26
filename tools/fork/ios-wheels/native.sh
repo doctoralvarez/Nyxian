@@ -1,6 +1,8 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 1.5.1
+# Fork doctoralvarez/Nyxian — version 1.5.2
 # Changelog:
+#  - 1.5.2 (2026-12-26 13:35 America/Mazatlan): Meson's 'intl' lookup ignores -I/-L, so glib builds its own
+#    proxy-libintl (--force-fallback-for=intl); a recipe that passes --wrap-mode keeps it.
 #  - 1.5.1 (2026-12-26 13:13 America/Mazatlan): glib needs libintl even without translations ("Dependency
 #    'intl' is required"): proxy-libintl (the small libintl glib itself falls back to) as a recipe,
 #    passed to glib's build by -I/-L. Needs proper testing.
@@ -140,7 +142,7 @@ recipe_deps() {
     curl) echo openssl ;;
     libtiff) echo libjpeg ;;
     harfbuzz) echo freetype ;;
-    glib) echo "proxy-libintl libffi pcre2" ;;
+    glib) echo "libffi pcre2" ;;
     cairo) echo "pixman freetype libpng glib" ;;
     libvips) echo "glib expat libjpeg libpng libwebp libtiff lcms2" ;;
     *) echo "" ;;
@@ -171,10 +173,10 @@ recipe_meson_args() {
     harfbuzz) echo "-Dglib=disabled -Dgobject=disabled -Dcairo=disabled -Dicu=disabled -Dgraphite2=disabled -Dfreetype=enabled -Dcoretext=disabled -Dtests=disabled -Ddocs=disabled -Dutilities=disabled -Dintrospection=disabled -Dbenchmark=disabled" ;;
     fribidi) echo "-Ddocs=false -Dbin=false -Dtests=false" ;;
     proxy-libintl) echo "" ;;
-    glib) echo "-Dc_args=-I$ROOT/proxy-libintl/include -Dc_link_args=-L$ROOT/proxy-libintl/lib -Dtests=false -Dintrospection=disabled -Dnls=disabled -Dlibmount=disabled -Dselinux=disabled -Dxattr=false -Dsysprof=disabled -Dman-pages=disabled -Ddocumentation=false -Dlibelf=disabled -Doss_fuzz=disabled" ;;
+    glib) echo "--wrap-mode=default --force-fallback-for=intl -Dtests=false -Dintrospection=disabled -Dnls=disabled -Dlibmount=disabled -Dselinux=disabled -Dxattr=false -Dsysprof=disabled -Dman-pages=disabled -Ddocumentation=false -Dlibelf=disabled -Doss_fuzz=disabled" ;;
     pixman) echo "-Dtests=disabled -Ddemos=disabled -Dgtk=disabled -Dlibpng=disabled -Dopenmp=disabled -Da64-neon=disabled" ;;
-    cairo) echo "-Dc_link_args=-L$ROOT/proxy-libintl/lib -Dtests=disabled -Dxlib=disabled -Dxcb=disabled -Dquartz=disabled -Dfontconfig=disabled -Dfreetype=enabled -Dpng=enabled -Dzlib=enabled -Dglib=enabled -Dspectre=disabled -Dsymbol-lookup=disabled -Dlzo=disabled -Ddwrite=disabled" ;;
-    libvips) echo "-Dc_link_args=-L$ROOT/proxy-libintl/lib -Dcpp_link_args=-L$ROOT/proxy-libintl/lib -Dmodules=disabled -Dintrospection=disabled -Dexamples=false -Dcplusplus=true -Dcfitsio=disabled -Dcgif=disabled -Dexif=disabled -Dfftw=disabled -Dfontconfig=disabled -Darchive=disabled -Dheif=disabled -Dhighway=disabled -Dimagequant=disabled -Djpeg=enabled -Djpeg-xl=disabled -Dlcms=enabled -Dmagick=disabled -Dmatio=disabled -Dnifti=disabled -Dopenexr=disabled -Dopenjpeg=disabled -Dopenslide=disabled -Dorc=disabled -Dpangocairo=disabled -Dpdfium=disabled -Dpng=enabled -Dpoppler=disabled -Dquantizr=disabled -Drsvg=disabled -Dspng=disabled -Dtiff=enabled -Dwebp=enabled -Dzlib=enabled" ;;
+    cairo) echo "-Dc_link_args=-L$ROOT/glib/lib -Dtests=disabled -Dxlib=disabled -Dxcb=disabled -Dquartz=disabled -Dfontconfig=disabled -Dfreetype=enabled -Dpng=enabled -Dzlib=enabled -Dglib=enabled -Dspectre=disabled -Dsymbol-lookup=disabled -Dlzo=disabled -Ddwrite=disabled" ;;
+    libvips) echo "-Dc_link_args=-L$ROOT/glib/lib -Dcpp_link_args=-L$ROOT/glib/lib -Dmodules=disabled -Dintrospection=disabled -Dexamples=false -Dcplusplus=true -Dcfitsio=disabled -Dcgif=disabled -Dexif=disabled -Dfftw=disabled -Dfontconfig=disabled -Darchive=disabled -Dheif=disabled -Dhighway=disabled -Dimagequant=disabled -Djpeg=enabled -Djpeg-xl=disabled -Dlcms=enabled -Dmagick=disabled -Dmatio=disabled -Dnifti=disabled -Dopenexr=disabled -Dopenjpeg=disabled -Dopenslide=disabled -Dorc=disabled -Dpangocairo=disabled -Dpdfium=disabled -Dpng=enabled -Dpoppler=disabled -Dquantizr=disabled -Drsvg=disabled -Dspng=disabled -Dtiff=enabled -Dwebp=enabled -Dzlib=enabled" ;;
     *) return 1 ;;
   esac
 }
@@ -531,7 +533,7 @@ EOF
   PKG_CONFIG_LIBDIR="$(pc_paths)" PKG_CONFIG_PATH="" \
   # shellcheck disable=SC2086
   meson setup "$WORK/build-meson-$(basename "$prefix")" "$src" --cross-file "$cross" \
-    --prefix "$prefix" --libdir lib --default-library static --buildtype release --wrap-mode=nofallback $opts
+    --prefix "$prefix" --libdir lib --default-library static --buildtype release $(case "$opts" in *--wrap-mode*) ;; *) echo --wrap-mode=nofallback ;; esac) $opts
   meson install -C "$WORK/build-meson-$(basename "$prefix")"
 }
 
