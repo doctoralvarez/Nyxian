@@ -8,6 +8,10 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+
+## 2.29.7 — 2026-12-26 12:36 (America/Mazatlan)
+- npm native modules: the node started for binding.gyp runs in the shell's process group (it could be
+  stopped by the terminal: npm i argon2 hung), stops after 60 s and says what it runs. Needs proper testing.
 ## 2.29.6 — 2026-12-26 11:50 (America/Mazatlan)
 - npm native modules: `<!(node -p ...)` in binding.gyp that nyxian_gyp cannot answer runs real node
   (through Nyxian's posix_spawn); `-Werror` is dropped. argon2 builds (tested off device). Needs proper testing.

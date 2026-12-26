@@ -1,4 +1,6 @@
-# Fork doctoralvarez/Nyxian - nyxian_gyp 1.3.0
+# Fork doctoralvarez/Nyxian - nyxian_gyp 1.3.1
+# 1.3.1 (2026-12-26 12:35 America/Mazatlan): that node runs in the shell's own process group (in a group of its
+#   own it could be stopped by the terminal and npm i argon2 hung), is stopped after 60 s, and says so.
 # 1.3.0 (2026-12-26 11:50 America/Mazatlan): a <!(node -p ...) not answered here runs real node through Nyxian's
 #   posix_spawn (the shell's spawner), its output read from a pipe (argon2: _FORTIFY_SOURCE test).
 #   -Werror is dropped (a warning of this compiler must not stop a module that builds on a Mac).
@@ -107,15 +109,34 @@ def _run_node(command, cwd):
     null_in = os.open(os.devnull, os.O_RDONLY)
     null_err = os.open(os.devnull, os.O_WRONLY)
     here = os.getcwd()
+    sys.stdout.write("  node: %s\n" % (command if isinstance(command, str) else " ".join(command))[:120])
+    sys.stdout.flush()
     try:
         os.chdir(cwd)
-        pid = spawner().spawn(node, argv, dict(os.environ), {0: null_in, 1: write_end, 2: null_err}, 0)
+        # the shell's own process group: one of its own is not the terminal's and can be stopped
+        pid = spawner().spawn(node, argv, dict(os.environ), {0: null_in, 1: write_end, 2: null_err}, os.getpgrp())
     finally:
         os.chdir(here)
         for fd in (write_end, null_in, null_err):
             os.close(fd)
-    chunks = []
+    import select
+    import signal
+    import time
+    chunks, deadline = [], time.time() + 60
     while True:
+        left = deadline - time.time()
+        ready = select.select([read_end], [], [], max(left, 0))[0] if left > 0 else []
+        if not ready:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+            os.close(read_end)
+            try:
+                os.waitpid(pid, 0)
+            except OSError:
+                pass
+            raise RuntimeError("'%s' did not answer in 60 s" % command)
         chunk = os.read(read_end, 65536)
         if not chunk:
             break
