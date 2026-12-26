@@ -1,6 +1,7 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 1.0.0
+# Fork doctoralvarez/Nyxian — version 1.0.1
 # Changelog:
+#  - 1.0.1 (2026-12-26 14:58 America/Mazatlan): no -I of canvas' src folder: its own png.h hid libpng's (png_structp unknown).
 #  - 1.0.0 (2026-12-26 14:48 America/Mazatlan): node-canvas 3.2.5's native module for iOS (arm64), over the iOS
 #    pango/cairo/fontconfig/freetype/pixman/libpng/libjpeg built by ios-wheels/native.sh. Fonts go
 #    through fontconfig (Nyxian's fonts.conf: the iPad's fonts + ~/fonts), so registerFont() is
@@ -44,7 +45,7 @@ mkdir -p "$W/obj"
 for f in bmp/BMPParser Canvas CanvasGradient CanvasPattern CanvasRenderingContext2d closure color Image ImageData init register_font FontParser; do
   log "CC $f.cc"
   # shellcheck disable=SC2086
-  $cc_launch "$CXX" $FLAGS $DEFS -I"$W/node/include/node" -I"$NAA" -I"$TOP/src" $CFLAGS_LIBS -c "$TOP/src/$f.cc" -o "$W/obj/$(basename "$f").o"
+  $cc_launch "$CXX" $FLAGS $DEFS -I"$W/node/include/node" -I"$NAA" $CFLAGS_LIBS -c "$TOP/src/$f.cc" -o "$W/obj/$(basename "$f").o"
 done
 OUT="$W/canvas-ios-arm64-$CANVAS_VERSION.node"
 # shellcheck disable=SC2086
