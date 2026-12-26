@@ -1,5 +1,8 @@
-# Fork doctoralvarez/Nyxian — version 1.12.0
+# Fork doctoralvarez/Nyxian — version 1.13.0
 # Changelog:
+#  - 1.13.0 (2026-12-26 12:03 America/Mazatlan): "where" can be henge (your Mac's other runner); auto and
+#    own-mac take it when the "nyxian" runner is busy and "henge" is free, so an app build and an
+#    R/wheels build run at the same time on your Mac.
 #  - 1.12.0 (2026-12-24 10:54 America/Mazatlan): "where" input (auto, own-mac,
 #    github): your Mac and GitHub's can build at the same time (one run each).
 #  - 1.11.0 (2026-12-24 08:24 America/Mazatlan): R packages compile through
@@ -80,7 +83,7 @@ on:
       where:
         description: "Which Mac: auto (yours if online, else GitHub), own-mac or github"
         type: choice
-        options: [auto, own-mac, github]
+        options: [auto, own-mac, henge, github]
         default: auto
       rebuild:
         description: "Build again even if an iOS wheel already exists (replaces the one on this release)"
@@ -113,8 +116,20 @@ jobs:
         run: |
           # the same GitHub Mac as the app build (macos-15 often had no free runner)
           choice='"xcode-27"'
-          if [ "$WHERE" = "own-mac" ]; then
+          # your Mac's two runners: "nyxian" first; "henge" when nyxian is busy and henge is free
+          free_henge() {
+            [ -n "$STATUS_TOKEN" ] || return 1
+            curl -fsS -H "Authorization: Bearer $STATUS_TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$REPO/actions/runners?per_page=100" > runners.json || return 1
+            nyx_busy=$(jq '[.runners[] | select([.labels[].name | ascii_downcase] | index("nyxian")) | select(.busy == true)] | length' runners.json)
+            henge_free=$(jq '[.runners[] | select([.labels[].name | ascii_downcase] | index("henge")) | select(.status == "online" and .busy == false)] | length' runners.json)
+            [ "$nyx_busy" -gt 0 ] && [ "$henge_free" -gt 0 ]
+          }
+          if [ "$WHERE" = "henge" ]; then
+            choice='["self-hosted","henge"]'
+          elif [ "$WHERE" = "own-mac" ]; then
             choice='["self-hosted","nyxian"]'
+            if free_henge; then choice='["self-hosted","henge"]'; echo "nyxian is busy: henge builds this"; fi
           elif [ "$WHERE" = "github" ]; then
             echo "Asked for GitHub's Mac"
           elif [ "$WANT" = "self-hosted" ]; then
@@ -140,6 +155,7 @@ jobs:
               fi
               if [ "$online" = "error" ] || [ "$online" -gt 0 ]; then
                 choice='["self-hosted","nyxian"]'
+                if free_henge; then choice='["self-hosted","henge"]'; echo "nyxian is busy: henge builds this"; fi
               else
                 echo "::notice::Your Mac is off or asleep: GitHub's Mac builds the wheels"
               fi
