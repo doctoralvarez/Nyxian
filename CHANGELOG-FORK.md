@@ -7,6 +7,10 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+
+## 2.29.6 — 2026-12-26 11:50 (America/Mazatlan)
+- npm native modules: `<!(node -p ...)` in binding.gyp that nyxian_gyp cannot answer runs real node
+  (through Nyxian's posix_spawn); `-Werror` is dropped. argon2 builds (tested off device). Needs proper testing.
 ## 2.29.5 — 2026-12-25 23:15 (America/Mazatlan)
 - Shell: npm/node-gyp use Nyxian's own nyxian_gyp, not an old copy in the folder the shell opened in
   (bcrypt kept linking with ' dynamic_lookup').

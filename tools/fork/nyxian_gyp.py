@@ -1,4 +1,7 @@
-# Fork doctoralvarez/Nyxian - nyxian_gyp 1.2.1
+# Fork doctoralvarez/Nyxian - nyxian_gyp 1.3.0
+# 1.3.0 (2026-12-26 11:50 America/Mazatlan): a <!(node -p ...) not answered here runs real node through Nyxian's
+#   posix_spawn (the shell's spawner), its output read from a pipe (argon2: _FORTIFY_SOURCE test).
+#   -Werror is dropped (a warning of this compiler must not stop a module that builds on a Mac).
 # 1.2.1 (2026-12-25 21:52 America/Mazatlan): libraries/ldflags written as one string with spaces
 #   (node-gyp's addon.gypi: '-undefined dynamic_lookup') are split like a shell would; the linker
 #   saw ' dynamic_lookup' and left napi_* undefined (bcrypt).
@@ -88,13 +91,55 @@ def _answer(command, cwd):
     raise RuntimeError("cannot answer '%s' without running node" % text)
 
 
+def _run_node(command, cwd):
+    """Real node for a <!(node ...) answered nowhere else: started with Nyxian's posix_spawn (the
+    shell's spawner, the same way the shell starts node), output read from a pipe."""
+    node = os.environ.get("NYXIAN_NODE")
+    argv = shlex.split(command) if isinstance(command, str) else [str(a) for a in command]
+    if not node or not argv or os.path.basename(argv[0]) not in ("node", "nodejs"):
+        raise RuntimeError("cannot run '%s' on iOS (no child processes)" % command)
+    try:
+        from nyxian_shell import spawner
+    except Exception:
+        raise RuntimeError("cannot run '%s' outside Nyxian's shell" % command)
+    argv[0] = node
+    read_end, write_end = os.pipe()
+    null_in = os.open(os.devnull, os.O_RDONLY)
+    null_err = os.open(os.devnull, os.O_WRONLY)
+    here = os.getcwd()
+    try:
+        os.chdir(cwd)
+        pid = spawner().spawn(node, argv, dict(os.environ), {0: null_in, 1: write_end, 2: null_err}, 0)
+    finally:
+        os.chdir(here)
+        for fd in (write_end, null_in, null_err):
+            os.close(fd)
+    chunks = []
+    while True:
+        chunk = os.read(read_end, 65536)
+        if not chunk:
+            break
+        chunks.append(chunk)
+    os.close(read_end)
+    _, status = os.waitpid(pid, 0)
+    code = os.waitstatus_to_exitcode(status) if hasattr(os, "waitstatus_to_exitcode") else (status >> 8)
+    text = b"".join(chunks).decode("utf-8", "replace").strip()
+    if code:
+        raise RuntimeError("'%s' ended with status %d" % (command, code))
+    return text
+
+
 class _FakePopen:
-    """gyp's <!(...) runs commands with subprocess.Popen: answered here instead."""
+    """gyp's <!(...) runs commands with subprocess.Popen: answered here, else by real node."""
     def __init__(self, args, **kwargs):
         self._cwd = kwargs.get("cwd") or os.getcwd()
         try:
-            self._out, self._err, self.returncode = _answer(args, self._cwd).encode() + b"\n", b"", 0
-        except RuntimeError as error:
+            try:
+                answer = _answer(args, self._cwd)
+            except RuntimeError:
+                answer = _run_node(args, self._cwd)
+            self._out, self._err, self.returncode = answer.encode() + b"\n", b"", 0
+        except (RuntimeError, OSError) as error:
             self._out, self._err, self.returncode = b"", str(error).encode(), 1
 
     def communicate(self, *a, **k):
@@ -190,7 +235,7 @@ def _flags(target, base, cxx):
     out.append("-O" + opt if opt else "-O3")
     if xs.get("GCC_SYMBOLS_PRIVATE_EXTERN") == "YES":
         out.append("-fvisibility=hidden")
-    return [str(f) for f in out]
+    return [str(f) for f in out if not str(f).startswith("-Werror")]
 
 
 def build(folder, out, err):
