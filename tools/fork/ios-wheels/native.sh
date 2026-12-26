@@ -1,6 +1,9 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 1.5.6
+# Fork doctoralvarez/Nyxian — version 1.6.0
 # Changelog:
+#  - 1.6.0 (2026-12-26 14:38 America/Mazatlan): recipes for node-canvas: fontconfig (needs gperf on the Mac) and
+#    pango (fontconfig + freetype + harfbuzz + fribidi + cairo; no CoreText on 'ios'); cairo now with
+#    fontconfig (pangocairo draws through cairo-ft). First attempt: needs proper testing.
 #  - 1.5.6 (2026-12-26 14:34 America/Mazatlan): libvips 8.18.8 (sharp 0.35.6 asks for >= 8.18.8).
 #  - 1.5.5 (2026-12-26 14:19 America/Mazatlan): libwebp needs libsharpyuv ("_SharpYuvConvert" undefined when
 #    vips' tools linked): libvips links it explicitly, and flatten_pc moves a Requires.private module
@@ -114,6 +117,8 @@ recipe_version() {
     cairo) echo 1.18.4 ;;
     lcms2) echo 2.17 ;;
     libvips) echo 8.18.8 ;;
+    fontconfig) echo 2.16.0 ;;
+    pango) echo 1.56.3 ;;
     *) echo "" ;;
   esac
 }
@@ -141,6 +146,8 @@ recipe_url() {  # name version
     pixman) echo "https://cairographics.org/releases/pixman-$2.tar.gz" ;;
     cairo) echo "https://cairographics.org/releases/cairo-$2.tar.xz" ;;
     lcms2) echo "https://github.com/mm2/Little-CMS/releases/download/lcms$2/lcms2-$2.tar.gz" ;;
+    fontconfig) echo "https://www.freedesktop.org/software/fontconfig/release/fontconfig-$2.tar.xz" ;;
+    pango) echo "https://download.gnome.org/sources/pango/${2%.*}/pango-$2.tar.xz" ;;
     libvips) echo "https://github.com/libvips/libvips/releases/download/v$2/vips-$2.tar.xz" ;;
   esac
 }
@@ -151,7 +158,9 @@ recipe_deps() {
     libtiff) echo libjpeg ;;
     harfbuzz) echo freetype ;;
     glib) echo "libffi pcre2" ;;
-    cairo) echo "pixman freetype libpng glib" ;;
+    cairo) echo "pixman freetype libpng glib fontconfig" ;;
+    fontconfig) echo "freetype expat" ;;
+    pango) echo "glib harfbuzz fribidi cairo fontconfig freetype" ;;
     libvips) echo "glib expat libjpeg libpng libwebp libtiff lcms2" ;;
     *) echo "" ;;
   esac
@@ -183,7 +192,9 @@ recipe_meson_args() {
     proxy-libintl) echo "" ;;
     glib) echo "--wrap-mode=default --force-fallback-for=intl -Dtests=false -Dintrospection=disabled -Dnls=disabled -Dlibmount=disabled -Dselinux=disabled -Dxattr=false -Dsysprof=disabled -Dman-pages=disabled -Ddocumentation=false -Dlibelf=disabled -Doss_fuzz=disabled" ;;
     pixman) echo "-Dtests=disabled -Ddemos=disabled -Dgtk=disabled -Dlibpng=disabled -Dopenmp=disabled -Da64-neon=disabled" ;;
-    cairo) echo "-Dc_link_args=-L$ROOT/glib/lib -Dtests=disabled -Dxlib=disabled -Dxcb=disabled -Dquartz=disabled -Dfontconfig=disabled -Dfreetype=enabled -Dpng=enabled -Dzlib=enabled -Dglib=enabled -Dspectre=disabled -Dsymbol-lookup=disabled -Dlzo=disabled -Ddwrite=disabled" ;;
+    cairo) echo "-Dc_link_args=-L$ROOT/glib/lib -Dtests=disabled -Dxlib=disabled -Dxcb=disabled -Dquartz=disabled -Dfontconfig=enabled -Dfreetype=enabled -Dpng=enabled -Dzlib=enabled -Dglib=enabled -Dspectre=disabled -Dsymbol-lookup=disabled -Dlzo=disabled -Ddwrite=disabled" ;;
+    fontconfig) echo "-Ddoc=disabled -Dtests=disabled -Dtools=disabled -Dcache-build=disabled -Dnls=disabled" ;;
+    pango) echo "-Dc_link_args=-Wl,-L$ROOT/glib/lib,-L$ROOT/libwebp/lib -Dintrospection=disabled -Dbuild-testsuite=false -Dbuild-examples=false -Dfontconfig=enabled -Dfreetype=enabled -Dcairo=enabled -Dlibthai=disabled -Dxft=disabled -Dsysprof=disabled -Ddocumentation=false -Dman-pages=false" ;;
     libvips) echo "-Dc_link_args=-Wl,-L$ROOT/glib/lib,-L$ROOT/libwebp/lib,-lsharpyuv -Dcpp_link_args=-Wl,-L$ROOT/glib/lib,-L$ROOT/libwebp/lib,-lsharpyuv -Dmodules=disabled -Dintrospection=disabled -Dexamples=false -Dcplusplus=true -Dcfitsio=disabled -Dcgif=disabled -Dexif=disabled -Dfftw=disabled -Dfontconfig=disabled -Darchive=disabled -Dheif=disabled -Dhighway=disabled -Dimagequant=disabled -Djpeg=enabled -Djpeg-xl=disabled -Dlcms=enabled -Dmagick=disabled -Dmatio=disabled -Dnifti=disabled -Dopenexr=disabled -Dopenjpeg=disabled -Dopenslide=disabled -Dorc=disabled -Dpangocairo=disabled -Dpdfium=disabled -Dpng=enabled -Dpoppler=disabled -Dquantizr=disabled -Drsvg=disabled -Dspng=disabled -Dtiff=enabled -Dwebp=enabled -Dzlib=enabled" ;;
     *) return 1 ;;
   esac
@@ -539,6 +550,7 @@ EOF
   command -v meson >/dev/null || brew install meson
   # projects that use glib run its generators (glib-mkenums, glib-compile-resources) on the Mac
   case "$(basename "$prefix")" in libvips|pango) command -v glib-mkenums >/dev/null || brew install glib ;; esac
+  case "$(basename "$prefix")" in fontconfig) command -v gperf >/dev/null || brew install gperf ;; esac
   local wrap="--wrap-mode=nofallback"
   case "$opts" in *--wrap-mode*) wrap="" ;; esac
   rm -rf "$WORK/build-meson-$(basename "$prefix")"
