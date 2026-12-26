@@ -9,6 +9,12 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+
+## 2.30.0 — 2026-12-26 12:47 (America/Mazatlan)
+- npm packages come with Nyxian: simple-statistics, jstat, arquero, papaparse, exceljs, citation-js (DOI, CSL
+  with Vancouver), docx, pdf-lib, pdfjs-dist, markdown-it, dicom-parser, dcmjs, jimp, vega, vega-lite, sql.js,
+  typescript, prettier, esbuild-wasm (node-packages.yml installs them on GitHub's Linux machines). require()
+  finds them anywhere; tsc and prettier work as commands. Examples in tools/fork/node-examples. Needs proper testing.
 ## 2.29.7 — 2026-12-26 12:36 (America/Mazatlan)
 - npm native modules: the node started for binding.gyp runs in the shell's process group (it could be
   stopped by the terminal: npm i argon2 hung), stops after 60 s and says what it runs. Needs proper testing.

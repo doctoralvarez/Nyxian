@@ -21,8 +21,10 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.62.5
+ Fork doctoralvarez/Nyxian — version 1.63.0
  Changelog:
+  - 1.63.0 (2026-12-26 12:47 America/Mazatlan): npm packages that come with Nyxian (node/lib/nyxian_modules) are in
+    NODE_PATH after the global ones, and the shell finds their commands (tsc, prettier).
   - 1.62.5 (2026-12-26 12:36 America/Mazatlan): nyxian_gyp 1.3.1 inside: the node it starts for binding.gyp runs in
     the shell's process group, with a 60 s limit (npm i argon2 hung).
   - 1.62.4 (2026-12-26 11:50 America/Mazatlan): nyxian_gyp 1.3.0 inside: a node -p of binding.gyp that it cannot
@@ -5743,6 +5745,10 @@ def _node_bin(name):
         candidate = os.path.join(prefix, "bin", name)
         if os.path.exists(candidate):
             return candidate
+    # the npm packages that come with Nyxian (tsc, prettier...)
+    bundled = os.path.join(os.environ.get("NYXIAN_NODE_HOME", ""), "lib", "nyxian_modules", "node_modules", ".bin", name)
+    if os.environ.get("NYXIAN_NODE_HOME") and os.path.exists(bundled):
+        return bundled
     return None
 
 
@@ -9665,7 +9671,8 @@ enum ForkNode {
             "NYXIAN_NODE": launcher,
             "NYXIAN_NODE_HOME": home.path,
             /* require() finds packages installed with npm install -g */
-            "NODE_PATH": globalModules.path,
+            // fork 1.63.0: then the npm packages that come with Nyxian (node/lib/nyxian_modules)
+            "NODE_PATH": globalModules.path + ":" + home.appendingPathComponent("lib/nyxian_modules/node_modules").path,
             "NODE_REPL_HISTORY": userHome.appendingPathComponent(".node_repl_history").path,
             "npm_config_prefix": globalPrefix.path,
             "npm_config_cache": userHome.appendingPathComponent(".npm").path,

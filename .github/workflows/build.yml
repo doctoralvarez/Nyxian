@@ -424,6 +424,15 @@ jobs:
           else
             echo "::warning::no Node headers: no WebAssembly"
           fi
+          # 2.30.0 (2026-12-26 12:45): npm packages that come with Nyxian (node-packages.yml installs them on GitHub's
+          # Linux machines and keeps node-packages.tar.gz on nyxian-sdk): node/lib/nyxian_modules, which
+          # Nyxian adds to NODE_PATH after the global packages. Needs proper testing.
+          if gh release download node-ios -R doctoralvarez/nyxian-sdk -p node-packages.tar.gz -O "$work/pkgs.tgz" --clobber 2>/dev/null; then
+            tar -xzf "$work/pkgs.tgz" -C "$work/node/lib" && rm -f "$work/pkgs.tgz"
+            echo "npm packages included: $(ls "$work/node/lib/nyxian_modules/node_modules" | grep -v '^\.' | wc -l | tr -d ' ') folders, $(du -sh "$work/node/lib/nyxian_modules" | cut -f1)"
+          else
+            echo "::warning::node-packages.tar.gz not on nyxian-sdk (run the Node.js packages workflow): no bundled npm packages"
+          fi
           rm -f Shared/node-ios.zip
           (cd "$work" && zip -qry "$GITHUB_WORKSPACE/Shared/node-ios.zip" node)
           ls -la Shared/node-ios.zip

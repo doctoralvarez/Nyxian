@@ -1,0 +1,50 @@
+# Fork doctoralvarez/Nyxian - version 1.0.0
+# Changelog:
+#  - 1.0.0 (2026-12-26 12:45 America/Mazatlan): npm packages that come with Nyxian (statistics, CSV/Excel,
+#    citations, Word/PDF, DICOM, images, charts, SQLite in WebAssembly, TypeScript, Prettier, esbuild-wasm),
+#    installed with npm on GitHub's Linux machines (your Mac cannot reach npm's registry) and kept on
+#    nyxian-sdk's node-ios release as node-packages.tar.gz, where build.yml takes them from. All are
+#    JavaScript or WebAssembly (no native code), so a Linux install works on iOS. Needs proper testing.
+name: Node.js packages for Nyxian
+
+on:
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: npm packages (space separated)
+        default: >-
+          simple-statistics jstat arquero papaparse exceljs
+          @citation-js/core @citation-js/plugin-doi @citation-js/plugin-csl
+          docx pdf-lib pdfjs-dist markdown-it
+          dicom-parser dcmjs jimp
+          vega vega-lite
+          sql.js
+          typescript prettier esbuild-wasm
+
+jobs:
+  packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install and keep the packages
+        env:
+          GH_TOKEN: ${{ secrets.SDK_REPO_TOKEN }}
+          PKGS: ${{ inputs.packages }}
+        run: |
+          set -euo pipefail
+          mkdir -p nyxian_modules && cd nyxian_modules
+          npm init -y >/dev/null
+          # no install scripts (they would build for Linux) and no optional native helpers (pdfjs' canvas)
+          npm install --omit=optional --omit=dev --ignore-scripts --no-audit --no-fund $PKGS
+          # anything native would be built for Linux: it would not load on iOS
+          if find node_modules -name "*.node" | grep -q .; then
+            echo "::warning::native files (Linux) removed:"; find node_modules -name "*.node" -print -delete
+          fi
+          node -e 'const p=require("./package.json").dependencies; for (const [n,v] of Object.entries(p)) console.log(n, v)' > ../node-packages.txt
+          cd ..
+          tar -czf node-packages.tar.gz nyxian_modules/node_modules nyxian_modules/package.json
+          cat node-packages.txt
+          du -sh nyxian_modules/node_modules node-packages.tar.gz
+          gh release upload node-ios node-packages.tar.gz node-packages.txt -R doctoralvarez/nyxian-sdk --clobber
