@@ -1,6 +1,10 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 1.4.1
+# Fork doctoralvarez/Nyxian — version 1.5.0
 # Changelog:
+#  - 1.5.0 (2026-12-26 12:49 America/Mazatlan): recipes for Node's image modules (sharp: libvips; canvas:
+#    cairo): libffi, glib (Meson, no gettext: nls disabled), expat, pixman (no NEON assembly), cairo
+#    (freetype + png, no fontconfig/quartz), lcms2 and libvips (jpeg, png, webp, tiff, lcms; no
+#    modules). First attempt: needs proper testing.
 #  - 1.4.1 (2026-11-19): a zlib.pc for the iOS SDK's zlib (sdk-zlib/): the
 #    .pc files of freetype and curl require "zlib", and without one
 #    pkg-config found neither (R packages fell back to Homebrew's Mac
@@ -89,6 +93,13 @@ recipe_version() {
     freetype) echo 2.13.3 ;;
     harfbuzz) echo 11.2.1 ;;
     fribidi) echo 1.0.16 ;;
+    libffi) echo 3.4.8 ;;
+    glib) echo 2.84.1 ;;
+    expat) echo 2.7.1 ;;
+    pixman) echo 0.46.0 ;;
+    cairo) echo 1.18.4 ;;
+    lcms2) echo 2.17 ;;
+    libvips) echo 8.16.1 ;;
     *) echo "" ;;
   esac
 }
@@ -109,6 +120,13 @@ recipe_url() {  # name version
     freetype) echo "https://github.com/freetype/freetype/archive/refs/tags/VER-${2//./-}.tar.gz" ;;
     harfbuzz) echo "https://github.com/harfbuzz/harfbuzz/releases/download/$2/harfbuzz-$2.tar.xz" ;;
     fribidi) echo "https://github.com/fribidi/fribidi/releases/download/v$2/fribidi-$2.tar.xz" ;;
+    libffi) echo "https://github.com/libffi/libffi/releases/download/v$2/libffi-$2.tar.gz" ;;
+    glib) echo "https://download.gnome.org/sources/glib/${2%.*}/glib-$2.tar.xz" ;;
+    expat) echo "https://github.com/libexpat/libexpat/releases/download/R_${2//./_}/expat-$2.tar.gz" ;;
+    pixman) echo "https://cairographics.org/releases/pixman-$2.tar.gz" ;;
+    cairo) echo "https://cairographics.org/releases/cairo-$2.tar.xz" ;;
+    lcms2) echo "https://github.com/mm2/Little-CMS/releases/download/lcms$2/lcms2-$2.tar.gz" ;;
+    libvips) echo "https://github.com/libvips/libvips/releases/download/v$2/vips-$2.tar.xz" ;;
   esac
 }
 recipe_deps() {
@@ -117,6 +135,9 @@ recipe_deps() {
     curl) echo openssl ;;
     libtiff) echo libjpeg ;;
     harfbuzz) echo freetype ;;
+    glib) echo "libffi pcre2" ;;
+    cairo) echo "pixman freetype libpng glib" ;;
+    libvips) echo "glib expat libjpeg libpng libwebp libtiff lcms2" ;;
     *) echo "" ;;
   esac
 }
@@ -132,6 +153,7 @@ recipe_cmake_args() {
     libjpeg) echo "-DENABLE_SHARED=FALSE -DENABLE_STATIC=TRUE -DWITH_TURBOJPEG=FALSE -DWITH_SIMD=FALSE" ;;
     libtiff) echo "-Dtiff-tools=OFF -Dtiff-tests=OFF -Dtiff-contrib=OFF -Dtiff-docs=OFF -Dcxx=OFF -Djpeg=ON -Dzlib=ON -Dzstd=OFF -Dlzma=OFF -Dwebp=OFF -Djbig=OFF -Dlerc=OFF -Dlibdeflate=OFF" ;;
     libwebp) echo "-DWEBP_BUILD_ANIM_UTILS=OFF -DWEBP_BUILD_CWEBP=OFF -DWEBP_BUILD_DWEBP=OFF -DWEBP_BUILD_GIF2WEBP=OFF -DWEBP_BUILD_IMG2WEBP=OFF -DWEBP_BUILD_VWEBP=OFF -DWEBP_BUILD_WEBPINFO=OFF -DWEBP_BUILD_WEBPMUX=OFF -DWEBP_BUILD_EXTRAS=OFF -DWEBP_BUILD_LIBWEBPMUX=ON" ;;
+    expat) echo "-DEXPAT_BUILD_TOOLS=OFF -DEXPAT_BUILD_EXAMPLES=OFF -DEXPAT_BUILD_TESTS=OFF -DEXPAT_BUILD_DOCS=OFF -DEXPAT_SHARED_LIBS=OFF" ;;
     freetype) echo "-DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON" ;;
     lapack) echo "-DCBLAS=ON -DLAPACKE=ON -DBUILD_TESTING=OFF -DBUILD_INDEX64=OFF -DUSE_OPTIMIZED_BLAS=OFF" ;;
     tesseract) echo "-DBUILD_TRAINING_TOOLS=OFF -DBUILD_TESTS=OFF -DGRAPHICS_DISABLED=ON -DOPENMP_BUILD=OFF -DENABLE_LTO=OFF -DENABLE_NATIVE=OFF -DDISABLE_TIFF=ON -DDISABLE_ARCHIVE=ON -DDISABLE_CURL=ON -DENABLE_CCACHE=OFF -DENABLE_PRECOMPILED_HEADERS=OFF -DINSTALL_CONFIGS=ON -DLEPT_TIFF_RESULT=1 -DLEPT_TIFF_RESULT__TRYRUN_OUTPUT= -DLeptonica_DIR=$ROOT/leptonica/lib/cmake/leptonica" ;;
@@ -143,6 +165,10 @@ recipe_meson_args() {
   case "$1" in
     harfbuzz) echo "-Dglib=disabled -Dgobject=disabled -Dcairo=disabled -Dicu=disabled -Dgraphite2=disabled -Dfreetype=enabled -Dcoretext=disabled -Dtests=disabled -Ddocs=disabled -Dutilities=disabled -Dintrospection=disabled -Dbenchmark=disabled" ;;
     fribidi) echo "-Ddocs=false -Dbin=false -Dtests=false" ;;
+    glib) echo "-Dtests=false -Dintrospection=disabled -Dnls=disabled -Dlibmount=disabled -Dselinux=disabled -Dxattr=false -Dsysprof=disabled -Dman-pages=disabled -Ddocumentation=false -Dlibelf=disabled -Doss_fuzz=disabled" ;;
+    pixman) echo "-Dtests=disabled -Ddemos=disabled -Dgtk=disabled -Dlibpng=disabled -Dopenmp=disabled -Da64-neon=disabled" ;;
+    cairo) echo "-Dtests=disabled -Dxlib=disabled -Dxcb=disabled -Dquartz=disabled -Dfontconfig=disabled -Dfreetype=enabled -Dpng=enabled -Dzlib=enabled -Dglib=enabled -Dspectre=disabled -Dsymbol-lookup=disabled -Dlzo=disabled -Ddwrite=disabled" ;;
+    libvips) echo "-Dmodules=disabled -Dintrospection=disabled -Dexamples=false -Dcplusplus=true -Dcfitsio=disabled -Dcgif=disabled -Dexif=disabled -Dfftw=disabled -Dfontconfig=disabled -Darchive=disabled -Dheif=disabled -Dhighway=disabled -Dimagequant=disabled -Djpeg=enabled -Djpeg-xl=disabled -Dlcms=enabled -Dmagick=disabled -Dmatio=disabled -Dnifti=disabled -Dopenexr=disabled -Dopenjpeg=disabled -Dopenslide=disabled -Dorc=disabled -Dpangocairo=disabled -Dpdfium=disabled -Dpng=enabled -Dpoppler=disabled -Dquantizr=disabled -Drsvg=disabled -Dspng=disabled -Dtiff=enabled -Dwebp=enabled -Dzlib=enabled" ;;
     *) return 1 ;;
   esac
 }

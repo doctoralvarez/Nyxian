@@ -14,7 +14,9 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 - npm packages come with Nyxian: simple-statistics, jstat, arquero, papaparse, exceljs, citation-js (DOI, CSL
   with Vancouver), docx, pdf-lib, pdfjs-dist, markdown-it, dicom-parser, dcmjs, jimp, vega, vega-lite, sql.js,
   typescript, prettier, esbuild-wasm (node-packages.yml installs them on GitHub's Linux machines). require()
-  finds them anywhere; tsc and prettier work as commands. Examples in tools/fork/node-examples. Needs proper testing.
+  finds them anywhere; tsc and prettier work as commands. Examples in tools/fork/node-examples.
+- node launcher 1.2.0: --experimental-require-module (require() of ES-module-only packages such as vega 6,
+  arquero 8, pdfjs-dist), its warning hidden by the preload (1.4.0); TypeScript 5 (7 is native Go). Needs proper testing.
 ## 2.29.7 — 2026-12-26 12:36 (America/Mazatlan)
 - npm native modules: the node started for binding.gyp runs in the shell's process group (it could be
   stopped by the terminal: npm i argon2 hung), stops after 60 s and says what it runs. Needs proper testing.

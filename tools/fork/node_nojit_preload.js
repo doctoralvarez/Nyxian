@@ -1,6 +1,8 @@
 'use strict';
-// Fork doctoralvarez/Nyxian - version 1.3.0
+// Fork doctoralvarez/Nyxian - version 1.4.0
 // Changelog:
+//  - 1.4.0 (2026-12-26 12:49 America/Mazatlan): the "Support for loading ES Module in require()" warning
+//    (launcher 1.2.0 turns that on) is dropped like the type-stripping one.
 //  - 1.3.0 (2026-12-25 20:50 America/Mazatlan): WebAssembly without JIT: when lib/nyxian/nyxian_wasm.node is
 //    there, the WebAssembly object comes from nyxian_wasm.js (the wasm3 interpreter; slower than V8's JIT).
 //    fetch keeps using node:http here.
@@ -29,11 +31,11 @@ if (typeof WebAssembly === 'undefined') {
   const emitWarning = process.emitWarning;
   process.emitWarning = function (warning, ...rest) {
     const text = typeof warning === 'string' ? warning : (warning && warning.message) || '';
-    if (/Type Stripping is an experimental feature/.test(text)) return;
+    if (/Type Stripping is an experimental feature|Support for loading ES Module in require/.test(text)) return;
     return emitWarning.call(this, warning, ...rest);
   };
   // emitted before this file ran: Node prints it later from its 'warning' listeners, filtered here
-  const isStripping = (w) => /Type Stripping is an experimental feature/.test((w && w.message) || String(w));
+  const isStripping = (w) => /Type Stripping is an experimental feature|Support for loading ES Module in require/.test((w && w.message) || String(w));
   const wrapListeners = () => {
     const listeners = process.listeners('warning');
     if (listeners.some((l) => l.__nyxian)) return;

@@ -1,5 +1,6 @@
-# Fork doctoralvarez/Nyxian - version 1.0.0
+# Fork doctoralvarez/Nyxian - version 1.0.1
 # Changelog:
+#  - 1.0.1 (2026-12-26 12:50 America/Mazatlan): typescript@5 (TypeScript 7 is a native Go program: no iOS).
 #  - 1.0.0 (2026-12-26 12:45 America/Mazatlan): npm packages that come with Nyxian (statistics, CSV/Excel,
 #    citations, Word/PDF, DICOM, images, charts, SQLite in WebAssembly, TypeScript, Prettier, esbuild-wasm),
 #    installed with npm on GitHub's Linux machines (your Mac cannot reach npm's registry) and kept on
@@ -19,7 +20,7 @@ on:
           dicom-parser dcmjs jimp
           vega vega-lite
           sql.js
-          typescript prettier esbuild-wasm
+          typescript@5 prettier esbuild-wasm
 
 jobs:
   packages:

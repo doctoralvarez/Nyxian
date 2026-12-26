@@ -1,6 +1,8 @@
 /*
- Fork doctoralvarez/Nyxian — version 1.1.0
+ Fork doctoralvarez/Nyxian — version 1.2.0
  Changelog:
+  - 1.2.0 (2026-12-26 12:49 America/Mazatlan): --experimental-require-module too: require() loads packages
+    that are ES modules only (vega 6, arquero 8, pdfjs-dist...), as Node 22.12+ does by default.
   - 1.1.0 (2026-12-24 11:52 America/Mazatlan): Node 22 without JIT: when
     lib/nyxian/node_nojit_preload.js is there (Node 22's runtime), node gets
     --no-expose-wasm (no more "disabling flag --expose_wasm" warning on every
@@ -52,8 +54,14 @@ int main(int argc, char *argv[])
     int noJit = (jit == NULL || strcmp(jit, "1") != 0) && access(preload, R_OK) == 0;
     char requireArg[PATH_MAX + 16];
     snprintf(requireArg, sizeof(requireArg), "--require=%s", preload);
-    const char *extra[2] = { "--no-expose-wasm", requireArg };
-    int extraCount = noJit ? 2 : 0;
+    const char *extra[3];
+    int extraCount = 0;
+    if(noJit)
+    {
+        extra[extraCount++] = "--no-expose-wasm";
+        extra[extraCount++] = requireArg;
+    }
+    extra[extraCount++] = "--experimental-require-module";
     int count = argc + extraCount;
 
     /* node (libuv) expects the arguments in one block of memory, as the kernel lays them out */
