@@ -3,7 +3,8 @@
 # Changelog:
 #  - 1.6.0 (2026-12-26 14:38 America/Mazatlan): recipes for node-canvas: fontconfig (needs gperf on the Mac) and
 #    pango (fontconfig + freetype + harfbuzz + fribidi + cairo; no CoreText on 'ios'); cairo now with
-#    fontconfig (pangocairo draws through cairo-ft). First attempt: needs proper testing.
+#    fontconfig (pangocairo draws through cairo-ft), kept under a new name (recipe_rev: cairo-...-fc)
+#    so it builds again. First attempt: needs proper testing.
 #  - 1.5.6 (2026-12-26 14:34 America/Mazatlan): libvips 8.18.8 (sharp 0.35.6 asks for >= 8.18.8).
 #  - 1.5.5 (2026-12-26 14:19 America/Mazatlan): libwebp needs libsharpyuv ("_SharpYuvConvert" undefined when
 #    vips' tools linked): libvips links it explicitly, and flatten_pc moves a Requires.private module
@@ -149,6 +150,13 @@ recipe_url() {  # name version
     fontconfig) echo "https://www.freedesktop.org/software/fontconfig/release/fontconfig-$2.tar.xz" ;;
     pango) echo "https://download.gnome.org/sources/pango/${2%.*}/pango-$2.tar.xz" ;;
     libvips) echo "https://github.com/libvips/libvips/releases/download/v$2/vips-$2.tar.xz" ;;
+  esac
+}
+# a suffix for a library rebuilt with other options at the same version (its tarball gets a new name)
+recipe_rev() {
+  case "$1" in
+    cairo) echo "-fc" ;;
+    *) echo "" ;;
   esac
 }
 recipe_deps() {
@@ -617,7 +625,7 @@ ensure_one() {
     case "$DONE" in *" flang-rt "*) ;; *) [ -d "$ROOT/flang-rt" ] && DONE="${DONE}flang-rt " ;; esac
   fi
   prefix="$ROOT/$name"
-  tarball="ios-native-$name-$ver.tar.gz"
+  tarball="ios-native-$name-$ver$(recipe_rev "$name").tar.gz"
   if [ "${IOS_NATIVE_REBUILD:-0}" != "1" ] && [ "$ver" != "head" ] && release_has "$tarball"; then
     log "$name $ver: already built, from the $RELEASE release"
     rm -rf "$prefix"; mkdir -p "$ROOT"
