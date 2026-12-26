@@ -6,6 +6,11 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+
+## 2.29.5 — 2026-12-25 23:15 (America/Mazatlan)
+- Shell: npm/node-gyp use Nyxian's own nyxian_gyp, not an old copy in the folder the shell opened in
+  (bcrypt kept linking with ' dynamic_lookup').
+- R: `R CMD SHLIB` with no sources (a check) is quiet (rstan printed "no source files"). Needs proper testing.
 ## 2.29.4 — 2026-12-25 21:52 (America/Mazatlan)
 - npm native modules: node-gyp's `'-undefined dynamic_lookup'` (one string) is split; bcrypt links again.
 - R: `Rcpp::cppFunction`/`sourceCpp` find Rcpp.h (flags `-I"dir"` lose their quotes); a SHLIB that

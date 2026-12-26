@@ -21,8 +21,10 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.62.2
+ Fork doctoralvarez/Nyxian — version 1.62.3
  Changelog:
+  - 1.62.3 (2026-12-25 23:15 America/Mazatlan): the shell loads its own nyxian_gyp (next to nyxian_shell): with
+    -m an old nyxian_gyp.py in the folder the shell opened in came first (bcrypt still linked wrong).
   - 1.62.2 (2026-12-25 21:52 America/Mazatlan): nyxian_gyp 1.2.1 inside: flags given as one string with spaces
     ('-undefined dynamic_lookup' of node-gyp) are split; bcrypt linked with napi_ undefined.
   - 1.62.1 (2026-12-25 21:10 America/Mazatlan): a comment held a slash-star (in lib/nyxian/ star .node) and opened
@@ -5929,6 +5931,21 @@ def _npm_native(args):
     return args
 
 
+def _nyxian_gyp():
+    """Nyxian's own nyxian_gyp (next to this file): one with the same name in the folder the shell
+    opened in (an old copy downloaded for a test) comes first on sys.path with -m and would be used."""
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "nyxian_gyp.py")
+    module = sys.modules.get("nyxian_gyp")
+    if module is not None and os.path.abspath(getattr(module, "__file__", "") or "") == path:
+        return module
+    spec = importlib.util.spec_from_file_location("nyxian_gyp", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["nyxian_gyp"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
 def _after_program(status):
     """What a program asked for once it ended well (npm install: native modules)."""
     status_out = status
@@ -5936,7 +5953,7 @@ def _after_program(status):
         kind, folder = _AFTER_PROGRAM.pop(0)
         if kind == "gyp" and status == 0:
             try:
-                import nyxian_gyp
+                nyxian_gyp = _nyxian_gyp()
                 status_out = nyxian_gyp.build_tree(folder, sys.stdout, sys.stderr) or status_out
             except Exception as error:
                 sys.stderr.write("native modules: %s\n" % error)
@@ -6681,7 +6698,7 @@ def b_cxx(args, inp, out, err):
 
 def b_node_gyp(args, inp, out, err):
     """node-gyp rebuild / build / clean / all: native Node.js modules compiled by Nyxian (nyxian_gyp)."""
-    import nyxian_gyp
+    nyxian_gyp = _nyxian_gyp()
     command = args[0] if args else "rebuild"
     if command in ("rebuild", "build", "install"):
         return nyxian_gyp.build(os.getcwd(), out, err)

@@ -1,5 +1,7 @@
-# Fork doctoralvarez/Nyxian — version 0.3.1
+# Fork doctoralvarez/Nyxian — version 0.3.2
 # Changelog:
+#  - 0.3.2 (2026-12-25 23:15 America/Mazatlan): R CMD SHLIB with no source files (a check, e.g.
+#    --version) answers quietly with success instead of "no source files".
 #  - 0.3.1 (2026-12-25 21:52 America/Mazatlan): flags written -I"dir" (Rcpp, rstan)
 #    lose their quotes (Rcpp.h not found); SHLIB that works returns no status
 #    (Rcpp thought there was no compiler); stderr= / stdout= files of system2 get
@@ -112,7 +114,7 @@ local({
       else if (grepl("\\.o$", w)) files <- c(files, w)
       i <- i + 1L
     }
-    if (!length(files)) { message("R CMD SHLIB: no source files"); return(1L) }
+    if (!length(files)) return(0L)   # a check (--version, --help...): nothing to compile
     if (identical(out, "a.so")) out <- sub("\\.[^.]+$", ".so", files[[1]])
     cpp <- c(paste0("-I", R.home("include")), "-DNDEBUG", split_flags(Sys.getenv("PKG_CPPFLAGS")),
              split_flags(Sys.getenv("CLINK_CPPFLAGS")), makevars_flags("CPPFLAGS"), makevars_flags("PKG_CPPFLAGS"))
