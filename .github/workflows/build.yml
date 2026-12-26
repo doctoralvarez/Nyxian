@@ -429,6 +429,13 @@ jobs:
           # Nyxian adds to NODE_PATH after the global packages. Needs proper testing.
           if gh release download node-ios -R doctoralvarez/nyxian-sdk -p node-packages.tar.gz -O "$work/pkgs.tgz" --clobber 2>/dev/null; then
             tar -xzf "$work/pkgs.tgz" -C "$work/node/lib" && rm -f "$work/pkgs.tgz"
+            # sharp's iOS module (node-addons.yml): where sharp looks first, src/build/Release
+            sv=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$work/node/lib/nyxian_modules/node_modules/sharp/package.json" 2>/dev/null || true)
+            if [ -n "$sv" ] && gh release download node-ios -R doctoralvarez/nyxian-sdk -p "sharp-ios-arm64-$sv.node" -D "$work/node/lib/nyxian_modules/node_modules/sharp/src/build/Release" --clobber 2>/dev/null; then
+              echo "sharp $sv for iOS included"
+            elif [ -n "$sv" ]; then
+              echo "::warning::sharp-ios-arm64-$sv.node not on nyxian-sdk yet (run the Node.js native modules workflow)"
+            fi
             echo "npm packages included: $(ls "$work/node/lib/nyxian_modules/node_modules" | grep -v '^\.' | wc -l | tr -d ' ') folders, $(du -sh "$work/node/lib/nyxian_modules" | cut -f1)"
           else
             echo "::warning::node-packages.tar.gz not on nyxian-sdk (run the Node.js packages workflow): no bundled npm packages"

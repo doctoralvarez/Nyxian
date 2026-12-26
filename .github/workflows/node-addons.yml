@@ -1,0 +1,40 @@
+# Fork doctoralvarez/Nyxian - version 1.0.0
+# Changelog:
+#  - 1.0.0 (2026-12-26 14:34 America/Mazatlan): native Node modules for iOS built on your Mac (sharp first:
+#    tools/fork/node-native/build_sharp.sh over the iOS libvips). The .node goes to nyxian-sdk's
+#    node-ios release; build.yml puts it inside Nyxian. Needs proper testing.
+name: Node.js native modules for iOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      modules:
+        description: Modules to build (sharp)
+        default: sharp
+      where:
+        description: Which runner of your Mac
+        type: choice
+        options: [henge, nyxian]
+        default: henge
+
+jobs:
+  build:
+    runs-on: [self-hosted, "${{ inputs.where }}"]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          for t in pkg-config meson ninja cmake ccache; do command -v $t >/dev/null || brew install $t; done
+      - name: Build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SDK_TOKEN: ${{ secrets.SDK_REPO_TOKEN }}
+          MODULES: ${{ inputs.modules }}
+        run: |
+          set -e
+          for m in $MODULES; do
+            echo "::group::$m"
+            bash "tools/fork/node-native/build_$m.sh"
+            echo "::endgroup::"
+          done

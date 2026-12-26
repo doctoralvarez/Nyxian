@@ -1,6 +1,7 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 1.5.5
+# Fork doctoralvarez/Nyxian — version 1.5.6
 # Changelog:
+#  - 1.5.6 (2026-12-26 14:34 America/Mazatlan): libvips 8.18.8 (sharp 0.35.6 asks for >= 8.18.8).
 #  - 1.5.5 (2026-12-26 14:19 America/Mazatlan): libwebp needs libsharpyuv ("_SharpYuvConvert" undefined when
 #    vips' tools linked): libvips links it explicitly, and flatten_pc moves a Requires.private module
 #    it keeps into Requires (a static library's dependencies must reach the link line).
@@ -112,7 +113,7 @@ recipe_version() {
     pixman) echo 0.46.0 ;;
     cairo) echo 1.18.4 ;;
     lcms2) echo 2.17 ;;
-    libvips) echo 8.16.1 ;;
+    libvips) echo 8.18.8 ;;
     *) echo "" ;;
   esac
 }

@@ -21,8 +21,10 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.63.0
+ Fork doctoralvarez/Nyxian — version 1.63.1
  Changelog:
+  - 1.63.1 (2026-12-26 14:34 America/Mazatlan): .node files inside the bundled npm packages (sharp's iOS module) are
+    signed with NodeMobile, like those in lib/nyxian.
   - 1.63.0 (2026-12-26 12:47 America/Mazatlan): npm packages that come with Nyxian (node/lib/nyxian_modules) are in
     NODE_PATH after the global ones, and the shell finds their commands (tsc, prettier).
   - 1.62.5 (2026-12-26 12:36 America/Mazatlan): nyxian_gyp 1.3.1 inside: the node it starts for binding.gyp runs in
@@ -9627,6 +9629,15 @@ enum ForkNode {
                 let module = bundledModules.appendingPathComponent(name)
                 if LCUtils.signMachOWithoutPatch(at: module) {
                     _ = trust_nxt2_sign(module.path, [String: Any]() as CFDictionary, true, nil)
+                }
+            }
+            // fork 1.63.1: and the .node files of the npm packages that come with Nyxian (sharp)
+            let bundledPackages = home.appendingPathComponent("lib/nyxian_modules")
+            if let walker = fm.enumerator(at: bundledPackages, includingPropertiesForKeys: nil) {
+                for case let module as URL in walker where module.pathExtension == "node" {
+                    if LCUtils.signMachOWithoutPatch(at: module) {
+                        _ = trust_nxt2_sign(module.path, [String: Any]() as CFDictionary, true, nil)
+                    }
                 }
             }
             progress("Signing node…")
