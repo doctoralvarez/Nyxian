@@ -436,6 +436,14 @@ jobs:
             elif [ -n "$sv" ]; then
               echo "::warning::sharp-ios-arm64-$sv.node not on nyxian-sdk yet (run the Node.js native modules workflow)"
             fi
+            # canvas' iOS module (node-addons.yml): canvas loads build/Release/canvas.node
+            cv=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$work/node/lib/nyxian_modules/node_modules/canvas/package.json" 2>/dev/null || true)
+            cdir="$work/node/lib/nyxian_modules/node_modules/canvas/build/Release"
+            if [ -n "$cv" ] && mkdir -p "$cdir" && gh release download node-ios -R doctoralvarez/nyxian-sdk -p "canvas-ios-arm64-$cv.node" -O "$cdir/canvas.node" --clobber 2>/dev/null; then
+              echo "canvas $cv for iOS included"
+            elif [ -n "$cv" ]; then
+              rm -f "$cdir/canvas.node"; echo "::warning::canvas-ios-arm64-$cv.node not on nyxian-sdk yet (run the Node.js native modules workflow)"
+            fi
             echo "npm packages included: $(ls "$work/node/lib/nyxian_modules/node_modules" | grep -v '^\.' | wc -l | tr -d ' ') folders, $(du -sh "$work/node/lib/nyxian_modules" | cut -f1)"
           else
             echo "::warning::node-packages.tar.gz not on nyxian-sdk (run the Node.js packages workflow): no bundled npm packages"

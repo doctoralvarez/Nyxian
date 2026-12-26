@@ -1,5 +1,6 @@
-# Fork doctoralvarez/Nyxian - version 1.0.2
+# Fork doctoralvarez/Nyxian - version 1.0.3
 # Changelog:
+#  - 1.0.3 (2026-12-26 14:48 America/Mazatlan): canvas@3.2.5 (its iOS .node comes from node-addons.yml).
 #  - 1.0.2 (2026-12-26 14:34 America/Mazatlan): sharp@0.35.6 (its iOS .node comes from node-addons.yml).
 #  - 1.0.1 (2026-12-26 12:50 America/Mazatlan): typescript@5 (TypeScript 7 is a native Go program: no iOS).
 #  - 1.0.0 (2026-12-26 12:45 America/Mazatlan): npm packages that come with Nyxian (statistics, CSV/Excel,
@@ -18,7 +19,7 @@ on:
           simple-statistics jstat arquero papaparse exceljs
           @citation-js/core @citation-js/plugin-doi @citation-js/plugin-csl
           docx pdf-lib pdfjs-dist markdown-it
-          dicom-parser dcmjs jimp sharp@0.35.6
+          dicom-parser dcmjs jimp sharp@0.35.6 canvas@3.2.5
           vega vega-lite
           sql.js
           typescript@5 prettier esbuild-wasm

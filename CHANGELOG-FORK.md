@@ -16,6 +16,8 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
   iOS libvips 8.18.8; glib, cairo, pixman, lcms2, expat now build for iOS too). Bundled .node files are signed.
 - Fonts for canvas: FONTCONFIG_FILE with the iPad's fonts plus ~/fonts (copy .ttf/.otf/.ttc there from Files);
   canvas' registerFont() loads a font file from anywhere.
+- canvas 3.2.5 comes with Nyxian, with its iOS native module (pango, fontconfig and cairo with fonts now build for
+  iOS); registerFont() goes through fontconfig.
   Needs proper testing.
 ## 2.30.0 — 2026-12-26 12:47 (America/Mazatlan)
 - npm packages come with Nyxian: simple-statistics, jstat, arquero, papaparse, exceljs, citation-js (DOI, CSL

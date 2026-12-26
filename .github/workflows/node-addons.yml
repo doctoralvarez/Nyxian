@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       modules:
-        description: Modules to build (sharp)
+        description: Modules to build (sharp canvas)
         default: sharp
       where:
         description: Which runner of your Mac
