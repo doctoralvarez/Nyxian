@@ -1,5 +1,9 @@
-# Fork doctoralvarez/Nyxian — version 0.2.0
+# Fork doctoralvarez/Nyxian — version 0.3.0
 # Changelog:
+#  - 0.3.0 (2026-12-25 20:40 America/Mazatlan): R CMD SHLIB compiles here with Nyxian's
+#    clang (no make, no other process): rstan/brms models (stan_model, stan, brm),
+#    Rcpp::sourceCpp/cppFunction and inline. pkgbuild's build-tools checks (which start
+#    processes) answer yes. Needs proper testing.
 #  - 0.2.0 (2026-11-19): help pages (?topic, help()) as HTML in Nyxian's
 #    preview: rendered here with tools::Rd2HTML (R's help server would need
 #    R's event loop, which the console does not run); options(nyxian.help =
@@ -79,6 +83,79 @@ local({
     nyx_system(cmd, intern = capture, ignore.stdout = isFALSE(stdout), ignore.stderr = isFALSE(stderr),
                input = input)
   }
+  # ---- R CMD SHLIB: compiled here by Nyxian's clang (0.3.0) ----
+  split_flags <- function(x) { x <- trimws(x); if (!nzchar(x)) character() else scan(text = x, what = "", quiet = TRUE) }
+  makevars_flags <- function(name) {
+    # ~/.R/Makevars may add flags (NAME = … or NAME += …)
+    f <- file.path(Sys.getenv("HOME"), ".R", "Makevars")
+    if (!file.exists(f)) return(character())
+    lines <- grep(paste0("^\\s*", name, "\\s*\\+?="), readLines(f, warn = FALSE), value = TRUE)
+    unlist(lapply(sub("^[^=]*=", "", lines), split_flags))
+  }
+  nyx_shlib <- function(words) {
+    out <- "a.so"; files <- character()
+    i <- 1L
+    while (i <= length(words)) {
+      w <- words[[i]]
+      if (w == "-o" && i < length(words)) { out <- words[[i + 1L]]; i <- i + 2L; next }
+      if (grepl("\\.(c|cc|cpp|cxx|m|mm)$", w)) files <- c(files, w)
+      else if (grepl("\\.o$", w)) files <- c(files, w)
+      i <- i + 1L
+    }
+    if (!length(files)) { message("R CMD SHLIB: no source files"); return(1L) }
+    if (identical(out, "a.so")) out <- sub("\\.[^.]+$", ".so", files[[1]])
+    cpp <- c(paste0("-I", R.home("include")), "-DNDEBUG", split_flags(Sys.getenv("PKG_CPPFLAGS")),
+             split_flags(Sys.getenv("CLINK_CPPFLAGS")), makevars_flags("CPPFLAGS"), makevars_flags("PKG_CPPFLAGS"))
+    objects <- character()
+    for (f in files) {
+      if (grepl("\\.o$", f)) { objects <- c(objects, f); next }
+      cxx <- grepl("\\.(cc|cpp|cxx|mm)$", f)
+      flags <- c(cpp, "-fPIC", "-O2",
+                 if (cxx) c("-std=gnu++17", split_flags(Sys.getenv("PKG_CXXFLAGS")), makevars_flags("CXXFLAGS"),
+                            makevars_flags("CXX17FLAGS"), makevars_flags("PKG_CXXFLAGS"))
+                 else c(split_flags(Sys.getenv("PKG_CFLAGS")), makevars_flags("CFLAGS")))
+      obj <- sub("\\.[^.]+$", ".o", f)
+      cat(sprintf("Nyxian: compiling %s\n", basename(f)))
+      r <- bridge(".nyxian_cc")(c(flags, "-c", f, "-o", obj), cxx)
+      if (nzchar(r[[2]])) cat(r[[2]])
+      if (r[[1]] != 0L) return(r[[1]])
+      objects <- c(objects, obj)
+    }
+    libs <- c(split_flags(Sys.getenv("PKG_LIBS")), makevars_flags("PKG_LIBS"))
+    anycxx <- any(grepl("\\.(cc|cpp|cxx|mm)$", files))
+    cat(sprintf("Nyxian: linking %s\n", basename(out)))
+    r <- bridge(".nyxian_cc")(c("-dynamiclib", "-Wl,-undefined,dynamic_lookup", objects, libs, "-o", out), anycxx)
+    if (nzchar(r[[2]])) cat(r[[2]])
+    r[[1]]
+  }
+  # "…/bin/R CMD SHLIB …" (inline, rstan, Rcpp) or "R CMD SHLIB …"
+  shlib_words <- function(cmd) {
+    m <- regmatches(cmd, regexec("(^|[/\"' ])R[\"']?[[:space:]]+CMD[[:space:]]+SHLIB[[:space:]]+(.*)$", cmd))[[1]]
+    if (length(m) < 3) return(NULL)
+    rest <- sub("[[:space:]]*(2?>&?[^ ]*|>[[:space:]]*[^ ]+)[[:space:]]*$", "", m[[3]])   # redirections: the output is shown here
+    w <- split_flags(rest)
+    w[!startsWith(w, "--")]
+  }
+  plain_system <- nyx_system
+  nyx_system <- function(command, intern = FALSE, ...) {
+    w <- shlib_words(command)
+    if (!is.null(w)) { s <- nyx_shlib(w); return(if (intern) structure(character(), status = s) else invisible(s)) }
+    plain_system(command, intern = intern, ...)
+  }
+  plain_system2 <- nyx_system2
+  nyx_system2 <- function(command, args = character(), stdout = "", stderr = "", ...) {
+    w <- shlib_words(paste(c(command, args), collapse = " "))
+    if (!is.null(w)) { s <- nyx_shlib(w); return(if (isTRUE(stdout) || isTRUE(stderr)) structure(character(), status = s) else invisible(s)) }
+    plain_system2(command, args = args, stdout = stdout, stderr = stderr, ...)
+  }
+  # pkgbuild checks for build tools by starting R (callr/processx): the compiler is Nyxian's
+  setHook(packageEvent("pkgbuild", "onLoad"), function(...) {
+    replace_in("pkgbuild", "has_build_tools", function(debug = FALSE) TRUE)
+    replace_in("pkgbuild", "has_compiler", function(debug = FALSE) TRUE)
+    replace_in("pkgbuild", "check_build_tools", function(debug = FALSE, quiet = FALSE) invisible(TRUE))
+    replace_in("pkgbuild", "with_build_tools", function(code, debug = FALSE, required = TRUE) code)
+  })
+
   replace_in("base", "system", nyx_system)
   replace_in("base", "system2", nyx_system2)
   replace_in("base", "Sys.which", function(names) {

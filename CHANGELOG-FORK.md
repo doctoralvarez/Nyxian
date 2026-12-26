@@ -13,6 +13,10 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
   the module links with `-Wl,-undefined,dynamic_lookup`.
 - `clang` in the shell keeps the values of `-undefined`, `-rpath`, `-e`, `-u` and other linker
   options (it took `dynamic_lookup` for a file).
+- R compiles C/C++ with Nyxian's clang: `R CMD SHLIB` runs here (Rprofile.site 0.3.0, nyxian_r
+  0.3.0), so rstan/brms can compile your own models (`stan_model`, `stan`, `brm`), as can
+  `Rcpp::sourceCpp`/`cppFunction` and inline. pkgbuild's build-tools checks answer yes. Needs proper
+  testing.
 - tools/fork/jit/jittest.c 1.1.0: JIT on iOS 26 with TXM works from a process started in the shell
   (StikDebug + universal.js: "JIT OK: 42"). Step 1 of Node with JIT.
 

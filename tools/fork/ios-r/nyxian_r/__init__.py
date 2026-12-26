@@ -1,5 +1,8 @@
-# Fork doctoralvarez/Nyxian — version 0.2.5
+# Fork doctoralvarez/Nyxian — version 0.3.0
 # Changelog:
+#  - 0.3.0 (2026-12-25 20:40 America/Mazatlan): .nyxian_cc(args, cxx): R compiles C/C++ with
+#    Nyxian's compiler (the shell's clang, cc_run), for R CMD SHLIB (rstan/brms models,
+#    Rcpp::sourceCpp, inline). Needs proper testing.
 #  - 0.2.5 (2026-11-19): R gets a temporary folder it can write (TMPDIR, TMP and
 #    TEMP set to one that exists): from Nyxian Shell R stopped with "Fatal
 #    error: cannot create 'R_TempDir'" (the shell's TMPDIR did not exist and
@@ -302,13 +305,21 @@ def start():
     def r_install(packages, lib):
         return ri.BoolSexpVector([_install([str(p) for p in packages], str(lib[0]))])
 
+    def r_cc(args, cxx):
+        import io
+        from nyxian_shell import cc_run
+        out, err = io.StringIO(), io.StringIO()
+        status = cc_run([str(a) for a in args], out, err, cxx=bool(cxx[0]) if len(cxx) else False)
+        return ri.ListSexpVector([ri.IntSexpVector([int(status)]), ri.StrSexpVector([out.getvalue() + err.getvalue()])])
+
     def r_quit(status):
         _quit[0] = int(status[0]) if len(status) else 0
         return ri.BoolSexpVector([True])  # (rternalize does not take rpy2's NULL back)
 
     env = ri.globalenv
     for name, fn in ((".nyxian_shell", r_shell), (".nyxian_which", r_which), (".nyxian_open", r_open),
-                     (".nyxian_preview", r_preview), (".nyxian_install", r_install), (".nyxian_quit", r_quit)):
+                     (".nyxian_preview", r_preview), (".nyxian_install", r_install), (".nyxian_quit", r_quit),
+                     (".nyxian_cc", r_cc)):
         wrapped = ri.rternalize(fn)
         _keep.append(wrapped)
         env[name] = wrapped
