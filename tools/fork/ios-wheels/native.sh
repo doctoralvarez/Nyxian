@@ -1,6 +1,8 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 1.5.3
+# Fork doctoralvarez/Nyxian — version 1.5.4
 # Changelog:
+#  - 1.5.4 (2026-12-26 14:01 America/Mazatlan): libvips runs glib's code generators (glib-mkenums) on the Mac
+#    while it builds: Homebrew's glib gives them when they are missing.
 #  - 1.5.3 (2026-12-26 13:47 America/Mazatlan): the wrap-mode choice is made before meson setup (a case inside
 #    $(...) is a syntax error for macOS's bash 3.2).
 #  - 1.5.2 (2026-12-26 13:35 America/Mazatlan): Meson's 'intl' lookup ignores -I/-L, so glib builds its own
@@ -531,6 +533,8 @@ cpu = 'arm64'
 endian = 'little'
 EOF
   command -v meson >/dev/null || brew install meson
+  # projects that use glib run its generators (glib-mkenums, glib-compile-resources) on the Mac
+  case "$(basename "$prefix")" in libvips|pango) command -v glib-mkenums >/dev/null || brew install glib ;; esac
   local wrap="--wrap-mode=nofallback"
   case "$opts" in *--wrap-mode*) wrap="" ;; esac
   rm -rf "$WORK/build-meson-$(basename "$prefix")"
