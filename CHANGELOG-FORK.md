@@ -5,6 +5,17 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+## 2.29.2 — 2026-12-25 20:38 (America/Mazatlan)
+
+- Native Node.js modules build by themselves on `npm install` (first one tried on the iPad: bcrypt,
+  `hashSync` works). nyxian_gyp 1.2.0: npm's gyp loads binding.gyp (2.29.1: "name 'depth' is not
+  defined"), settings come from the Release configuration, `process.versions.node` is answered and
+  the module links with `-Wl,-undefined,dynamic_lookup`.
+- `clang` in the shell keeps the values of `-undefined`, `-rpath`, `-e`, `-u` and other linker
+  options (it took `dynamic_lookup` for a file).
+- tools/fork/jit/jittest.c 1.1.0: JIT on iOS 26 with TXM works from a process started in the shell
+  (StikDebug + universal.js: "JIT OK: 42"). Step 1 of Node with JIT.
+
 ## 2.29.1 — 2026-12-24 17:20 (America/Mazatlan)
 
 - Nyxian Shell has `printf` (it was missing, so `printf '…' > h.c` made no file) and `echo -e`.
