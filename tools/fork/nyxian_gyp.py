@@ -1,4 +1,7 @@
-# Fork doctoralvarez/Nyxian - nyxian_gyp 1.2.0
+# Fork doctoralvarez/Nyxian - nyxian_gyp 1.2.1
+# 1.2.1 (2026-12-25 21:52 America/Mazatlan): libraries/ldflags written as one string with spaces
+#   (node-gyp's addon.gypi: '-undefined dynamic_lookup') are split like a shell would; the linker
+#   saw ' dynamic_lookup' and left napi_* undefined (bcrypt).
 # 1.2.0 (2026-12-25 20:37 America/Mazatlan): links with -Wl,-undefined,dynamic_lookup in one argument: the
 #   shell took dynamic_lookup for a file and the linker saw no treatment (napi_* undefined).
 # 1.1.0 (2026-12-25 16:12 America/Mazatlan): gyp's options built with type() (a class body could not
@@ -240,9 +243,9 @@ def build(folder, out, err):
             product = os.path.join(release, (target.get("product_name") or name) + ("." + ext if ext and kind != "executable" else ""))
             link = ["-Wl,-undefined,dynamic_lookup"]
             link += ["-bundle"] if kind == "loadable_module" else (["-dynamiclib"] if kind == "shared_library" else [])
-            libs = [str(l) for l in target.get("libraries", []) + target.get("link_settings", {}).get("libraries", [])]
+            libs = [w for l in target.get("libraries", []) + target.get("link_settings", {}).get("libraries", []) for w in shlex.split(str(l))]
             libs = [l for l in libs if not l.endswith(".lib")]
-            ldflags = [str(f) for f in target.get("ldflags", []) + target.get("xcode_settings", {}).get("OTHER_LDFLAGS", []) if not _DROP.match(str(f))]
+            ldflags = [w for f in target.get("ldflags", []) + target.get("xcode_settings", {}).get("OTHER_LDFLAGS", []) for w in shlex.split(str(f)) if not _DROP.match(w)]
             out.write("  LINK %s\n" % os.path.relpath(product, folder))
             anycxx = any(o.endswith(tuple(e + ".o" for e in _CXX)) for o in objects_of[qualified])
             if cc_run(link + objects_of[qualified] + libs + ldflags + ["-o", product], out, err, cxx=anycxx) != 0:

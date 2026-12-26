@@ -5,6 +5,12 @@ The app's `VERSION` in `Config.xcconfig` is intentionally left untouched:
 Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
+
+## 2.29.4 — 2026-12-25 21:52 (America/Mazatlan)
+- npm native modules: node-gyp's `'-undefined dynamic_lookup'` (one string) is split; bcrypt links again.
+- R: `Rcpp::cppFunction`/`sourceCpp` find Rcpp.h (flags `-I"dir"` lose their quotes); a SHLIB that
+  works is no longer taken as "no compiler"; `R CMD config CXX17` answered (rstan); inline's
+  `.err.txt` written (rstan `stan_model` no longer breaks `sink`). Needs proper testing.
 ## 2.29.3 — 2026-12-25 20:50 (America/Mazatlan)
 
 - WebAssembly in Node.js without JIT: the wasm3 interpreter (MIT, tools/fork/wasm/wasm3) as a

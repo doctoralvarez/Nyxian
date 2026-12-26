@@ -1,5 +1,10 @@
-# Fork doctoralvarez/Nyxian — version 0.3.0
+# Fork doctoralvarez/Nyxian — version 0.3.1
 # Changelog:
+#  - 0.3.1 (2026-12-25 21:52 America/Mazatlan): flags written -I"dir" (Rcpp, rstan)
+#    lose their quotes (Rcpp.h not found); SHLIB that works returns no status
+#    (Rcpp thought there was no compiler); stderr= / stdout= files of system2 get
+#    the compiler's messages (inline: .err.txt missing, sink broken); R CMD config
+#    CC/CXX/CXX17... answered (rstan: "C++ compiler not found"). Needs proper testing.
 #  - 0.3.0 (2026-12-25 20:40 America/Mazatlan): R CMD SHLIB compiles here with Nyxian's
 #    clang (no make, no other process): rstan/brms models (stan_model, stan, brm),
 #    Rcpp::sourceCpp/cppFunction and inline. pkgbuild's build-tools checks (which start
@@ -84,7 +89,12 @@ local({
                input = input)
   }
   # ---- R CMD SHLIB: compiled here by Nyxian's clang (0.3.0) ----
-  split_flags <- function(x) { x <- trimws(x); if (!nzchar(x)) character() else scan(text = x, what = "", quiet = TRUE) }
+  split_flags <- function(x) {
+    x <- trimws(paste(x, collapse = " "))
+    if (!nzchar(x)) return(character())
+    w <- scan(text = x, what = "", quiet = TRUE)
+    gsub("[\"']", "", w)   # -I"dir" / -include 'file': the shell would drop these quotes
+  }
   makevars_flags <- function(name) {
     # ~/.R/Makevars may add flags (NAME = … or NAME += …)
     f <- file.path(Sys.getenv("HOME"), ".R", "Makevars")
@@ -136,16 +146,56 @@ local({
     w <- split_flags(rest)
     w[!startsWith(w, "--")]
   }
+  # "R CMD config VAR" (rstan's get_CXX, Rcpp, pkgbuild): Nyxian's compiler
+  config_value <- function(cmd) {
+    m <- regmatches(cmd, regexec("(^|[/\"' ])R[\"']?[[:space:]]+CMD[[:space:]]+config[[:space:]]+([A-Za-z0-9_]+)", cmd))[[1]]
+    if (length(m) < 3) return(NULL)
+    v <- m[[3]]
+    if (v == "CC") return("clang")
+    if (grepl("^CXX[0-9]*$", v)) return("clang++")
+    if (grepl("^CXX[0-9]*STD$", v)) return("-std=gnu++17")
+    if (grepl("FLAGS$", v)) return("-O2 -fPIC")
+    ""
+  }
+  # runs SHLIB; its messages as lines (also what was printed)
+  run_shlib <- function(w) {
+    s <- 1L
+    txt <- utils::capture.output(s <- nyx_shlib(w))
+    list(status = as.integer(s), text = txt)
+  }
+  with_status <- function(lines, s) { if (s != 0L) attr(lines, "status") <- s; lines }
   plain_system <- nyx_system
   nyx_system <- function(command, intern = FALSE, ...) {
+    v <- config_value(command)
+    if (!is.null(v)) { if (intern) return(v); cat(v, "\n", sep = ""); return(invisible(0L)) }
     w <- shlib_words(command)
-    if (!is.null(w)) { s <- nyx_shlib(w); return(if (intern) structure(character(), status = s) else invisible(s)) }
+    if (!is.null(w)) {
+      r <- run_shlib(w)
+      if (intern) return(with_status(r$text, r$status))
+      if (length(r$text)) cat(r$text, sep = "\n")
+      return(invisible(r$status))
+    }
     plain_system(command, intern = intern, ...)
   }
   plain_system2 <- nyx_system2
   nyx_system2 <- function(command, args = character(), stdout = "", stderr = "", ...) {
-    w <- shlib_words(paste(c(command, args), collapse = " "))
-    if (!is.null(w)) { s <- nyx_shlib(w); return(if (isTRUE(stdout) || isTRUE(stderr)) structure(character(), status = s) else invisible(s)) }
+    full <- paste(c(command, args), collapse = " ")
+    v <- config_value(full)
+    if (!is.null(v)) {
+      if (isTRUE(stdout)) return(v)
+      if (is.character(stdout) && nzchar(stdout)) writeLines(v, stdout) else if (!isFALSE(stdout)) cat(v, "\n", sep = "")
+      return(invisible(0L))
+    }
+    w <- shlib_words(full)
+    if (!is.null(w)) {
+      r <- run_shlib(w)
+      to_file <- function(f) is.character(f) && length(f) == 1L && nzchar(f)
+      if (to_file(stderr)) writeLines(r$text, stderr)            # inline: "<file>.err.txt"
+      if (to_file(stdout) && !identical(stdout, stderr)) writeLines(character(), stdout)
+      if (isTRUE(stdout) || isTRUE(stderr)) return(with_status(r$text, r$status))
+      if (!to_file(stderr) && !isFALSE(stderr) && length(r$text)) cat(r$text, sep = "\n")
+      return(invisible(r$status))
+    }
     plain_system2(command, args = args, stdout = stdout, stderr = stderr, ...)
   }
   # pkgbuild checks for build tools by starting R (callr/processx): the compiler is Nyxian's
