@@ -21,8 +21,10 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.61.0
+ Fork doctoralvarez/Nyxian — version 1.61.1
  Changelog:
+  - 1.61.1 (2026-12-25 20:37 America/Mazatlan): clang in the shell keeps the value of -undefined, -rpath,
+    -e, -u and other linker options as is (dynamic_lookup was made a path); nyxian_gyp 1.2.0.
   - 1.61.0 (2026-12-25 16:16 America/Mazatlan): nyxian_gyp 1.1.0: binding.gyp loads with npm's gyp
     (2.29.1: "name 'depth' is not defined"; then subprocess.run, Load's 4 results), settings taken
     from the Release configuration (defines, include_dirs, xcode_settings) and process.versions.node
@@ -5111,7 +5113,9 @@ if __name__ == "__main__":
     main()
 """#,
         "nyxian_gyp.py": #"""
-# Fork doctoralvarez/Nyxian - nyxian_gyp 1.1.0
+# Fork doctoralvarez/Nyxian - nyxian_gyp 1.2.0
+# 1.2.0 (2026-12-25 20:37 America/Mazatlan): links with -Wl,-undefined,dynamic_lookup in one argument: the
+#   shell took dynamic_lookup for a file and the linker saw no treatment (napi_* undefined).
 # 1.1.0 (2026-12-25 16:12 America/Mazatlan): gyp's options built with type() (a class body could not
 #   see the folder: "name 'depth' is not defined"); <!(node -p process.versions.node...) answered.
 # node-gyp for Nyxian: builds a Node.js native module (binding.gyp) with Nyxian's compiler (clang through
@@ -5349,7 +5353,7 @@ def build(folder, out, err):
             os.makedirs(release, exist_ok=True)
             ext = target.get("product_extension", "node" if kind == "loadable_module" else "dylib")
             product = os.path.join(release, (target.get("product_name") or name) + ("." + ext if ext and kind != "executable" else ""))
-            link = ["-undefined", "dynamic_lookup"]
+            link = ["-Wl,-undefined,dynamic_lookup"]
             link += ["-bundle"] if kind == "loadable_module" else (["-dynamiclib"] if kind == "shared_library" else [])
             libs = [str(l) for l in target.get("libraries", []) + target.get("link_settings", {}).get("libraries", [])]
             libs = [l for l in libs if not l.endswith(".lib")]
@@ -6563,7 +6567,9 @@ def b_iosbuild(args, inp, out, err):
 # clang / cc / c++: Nyxian compiles (CoreCompiler, the compiler it builds apps with) and this waits for the result
 _CC_VALUE_OPTIONS = {"-o", "-I", "-L", "-F", "-include", "-isystem", "-iquote", "-idirafter", "-MF", "-MT", "-MQ",
                      "-x", "-arch", "-target", "-isysroot", "-resource-dir", "-Xlinker", "-Xclang", "-Xpreprocessor",
-                     "-install_name", "-framework", "-l", "-D", "-U", "-std", "-mllvm", "-working-directory"}
+                     "-install_name", "-framework", "-l", "-D", "-U", "-std", "-mllvm", "-working-directory",
+                     "-undefined", "-rpath", "-weak_framework", "-exported_symbols_list", "-current_version",
+                     "-compatibility_version", "-bundle_loader", "-e", "-u", "-Xassembler", "-z"}
 _CC_PATH_OPTIONS = {"-o", "-I", "-L", "-F", "-include", "-isystem", "-iquote", "-idirafter", "-MF", "-isysroot",
                     "-resource-dir"}
 

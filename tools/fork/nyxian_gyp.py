@@ -1,4 +1,6 @@
-# Fork doctoralvarez/Nyxian - nyxian_gyp 1.1.0
+# Fork doctoralvarez/Nyxian - nyxian_gyp 1.2.0
+# 1.2.0 (2026-12-25 20:37 America/Mazatlan): links with -Wl,-undefined,dynamic_lookup in one argument: the
+#   shell took dynamic_lookup for a file and the linker saw no treatment (napi_* undefined).
 # 1.1.0 (2026-12-25 16:12 America/Mazatlan): gyp's options built with type() (a class body could not
 #   see the folder: "name 'depth' is not defined"); <!(node -p process.versions.node...) answered.
 # node-gyp for Nyxian: builds a Node.js native module (binding.gyp) with Nyxian's compiler (clang through
@@ -236,7 +238,7 @@ def build(folder, out, err):
             os.makedirs(release, exist_ok=True)
             ext = target.get("product_extension", "node" if kind == "loadable_module" else "dylib")
             product = os.path.join(release, (target.get("product_name") or name) + ("." + ext if ext and kind != "executable" else ""))
-            link = ["-undefined", "dynamic_lookup"]
+            link = ["-Wl,-undefined,dynamic_lookup"]
             link += ["-bundle"] if kind == "loadable_module" else (["-dynamiclib"] if kind == "shared_library" else [])
             libs = [str(l) for l in target.get("libraries", []) + target.get("link_settings", {}).get("libraries", [])]
             libs = [l for l in libs if not l.endswith(".lib")]
