@@ -21,8 +21,10 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.62.0
+ Fork doctoralvarez/Nyxian — version 1.62.1
  Changelog:
+  - 1.62.1 (2026-12-25 21:10 America/Mazatlan): a comment held "/*" (lib/nyxian/*.node) and opened
+    a nested one: "Unterminated '/*' comment" (2.29.3 did not build).
   - 1.62.0 (2026-12-25 20:50 America/Mazatlan): the native modules that come with Node.js
     (lib/nyxian/*.node, WebAssembly through wasm3) are signed with NodeMobile.
   - 1.61.1 (2026-12-25 20:37 America/Mazatlan): clang in the shell keeps the value of -undefined, -rpath,
@@ -9521,7 +9523,7 @@ enum ForkNode {
             let library = home.appendingPathComponent("lib/NodeMobile")
             guard LCUtils.signMachOWithoutPatch(at: library) else { throw Failure.signing("NodeMobile") }
             _ = trust_nxt2_sign(library.path, [String: Any]() as CFDictionary, true, nil)
-            /* fork 1.62.0: native modules that come with Node (lib/nyxian/*.node: WebAssembly through wasm3) */
+            // fork 1.62.1: native modules that come with Node (the .node files in lib/nyxian: WebAssembly through wasm3)
             let bundledModules = home.appendingPathComponent("lib/nyxian")
             for name in (try? fm.contentsOfDirectory(atPath: bundledModules.path)) ?? [] where name.hasSuffix(".node") {
                 let module = bundledModules.appendingPathComponent(name)
