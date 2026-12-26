@@ -23,10 +23,10 @@
 /*
  Fork doctoralvarez/Nyxian — version 1.62.1
  Changelog:
-  - 1.62.1 (2026-12-25 21:10 America/Mazatlan): a comment held "/*" (lib/nyxian/*.node) and opened
+  - 1.62.1 (2026-12-25 21:10 America/Mazatlan): a comment held a slash-star (in lib/nyxian/ star .node) and opened
     a nested one: "Unterminated '/*' comment" (2.29.3 did not build).
   - 1.62.0 (2026-12-25 20:50 America/Mazatlan): the native modules that come with Node.js
-    (lib/nyxian/*.node, WebAssembly through wasm3) are signed with NodeMobile.
+    (the .node files in lib/nyxian, WebAssembly through wasm3) are signed with NodeMobile.
   - 1.61.1 (2026-12-25 20:37 America/Mazatlan): clang in the shell keeps the value of -undefined, -rpath,
     -e, -u and other linker options as is (dynamic_lookup was made a path); nyxian_gyp 1.2.0.
   - 1.61.0 (2026-12-25 16:16 America/Mazatlan): nyxian_gyp 1.1.0: binding.gyp loads with npm's gyp
