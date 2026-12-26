@@ -1,6 +1,9 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 1.5.0
+# Fork doctoralvarez/Nyxian — version 1.5.1
 # Changelog:
+#  - 1.5.1 (2026-12-26 13:13 America/Mazatlan): glib needs libintl even without translations ("Dependency
+#    'intl' is required"): proxy-libintl (the small libintl glib itself falls back to) as a recipe,
+#    passed to glib's build by -I/-L. Needs proper testing.
 #  - 1.5.0 (2026-12-26 12:49 America/Mazatlan): recipes for Node's image modules (sharp: libvips; canvas:
 #    cairo): libffi, glib (Meson, no gettext: nls disabled), expat, pixman (no NEON assembly), cairo
 #    (freetype + png, no fontconfig/quartz), lcms2 and libvips (jpeg, png, webp, tiff, lcms; no
@@ -94,6 +97,7 @@ recipe_version() {
     harfbuzz) echo 11.2.1 ;;
     fribidi) echo 1.0.16 ;;
     libffi) echo 3.4.8 ;;
+    proxy-libintl) echo 0.4 ;;
     glib) echo 2.84.1 ;;
     expat) echo 2.7.1 ;;
     pixman) echo 0.46.0 ;;
@@ -120,6 +124,7 @@ recipe_url() {  # name version
     freetype) echo "https://github.com/freetype/freetype/archive/refs/tags/VER-${2//./-}.tar.gz" ;;
     harfbuzz) echo "https://github.com/harfbuzz/harfbuzz/releases/download/$2/harfbuzz-$2.tar.xz" ;;
     fribidi) echo "https://github.com/fribidi/fribidi/releases/download/v$2/fribidi-$2.tar.xz" ;;
+    proxy-libintl) echo "https://github.com/frida/proxy-libintl/archive/refs/tags/$2.tar.gz" ;;
     libffi) echo "https://github.com/libffi/libffi/releases/download/v$2/libffi-$2.tar.gz" ;;
     glib) echo "https://download.gnome.org/sources/glib/${2%.*}/glib-$2.tar.xz" ;;
     expat) echo "https://github.com/libexpat/libexpat/releases/download/R_${2//./_}/expat-$2.tar.gz" ;;
@@ -135,7 +140,7 @@ recipe_deps() {
     curl) echo openssl ;;
     libtiff) echo libjpeg ;;
     harfbuzz) echo freetype ;;
-    glib) echo "libffi pcre2" ;;
+    glib) echo "proxy-libintl libffi pcre2" ;;
     cairo) echo "pixman freetype libpng glib" ;;
     libvips) echo "glib expat libjpeg libpng libwebp libtiff lcms2" ;;
     *) echo "" ;;
@@ -165,10 +170,11 @@ recipe_meson_args() {
   case "$1" in
     harfbuzz) echo "-Dglib=disabled -Dgobject=disabled -Dcairo=disabled -Dicu=disabled -Dgraphite2=disabled -Dfreetype=enabled -Dcoretext=disabled -Dtests=disabled -Ddocs=disabled -Dutilities=disabled -Dintrospection=disabled -Dbenchmark=disabled" ;;
     fribidi) echo "-Ddocs=false -Dbin=false -Dtests=false" ;;
-    glib) echo "-Dtests=false -Dintrospection=disabled -Dnls=disabled -Dlibmount=disabled -Dselinux=disabled -Dxattr=false -Dsysprof=disabled -Dman-pages=disabled -Ddocumentation=false -Dlibelf=disabled -Doss_fuzz=disabled" ;;
+    proxy-libintl) echo "" ;;
+    glib) echo "-Dc_args=-I$ROOT/proxy-libintl/include -Dc_link_args=-L$ROOT/proxy-libintl/lib -Dtests=false -Dintrospection=disabled -Dnls=disabled -Dlibmount=disabled -Dselinux=disabled -Dxattr=false -Dsysprof=disabled -Dman-pages=disabled -Ddocumentation=false -Dlibelf=disabled -Doss_fuzz=disabled" ;;
     pixman) echo "-Dtests=disabled -Ddemos=disabled -Dgtk=disabled -Dlibpng=disabled -Dopenmp=disabled -Da64-neon=disabled" ;;
-    cairo) echo "-Dtests=disabled -Dxlib=disabled -Dxcb=disabled -Dquartz=disabled -Dfontconfig=disabled -Dfreetype=enabled -Dpng=enabled -Dzlib=enabled -Dglib=enabled -Dspectre=disabled -Dsymbol-lookup=disabled -Dlzo=disabled -Ddwrite=disabled" ;;
-    libvips) echo "-Dmodules=disabled -Dintrospection=disabled -Dexamples=false -Dcplusplus=true -Dcfitsio=disabled -Dcgif=disabled -Dexif=disabled -Dfftw=disabled -Dfontconfig=disabled -Darchive=disabled -Dheif=disabled -Dhighway=disabled -Dimagequant=disabled -Djpeg=enabled -Djpeg-xl=disabled -Dlcms=enabled -Dmagick=disabled -Dmatio=disabled -Dnifti=disabled -Dopenexr=disabled -Dopenjpeg=disabled -Dopenslide=disabled -Dorc=disabled -Dpangocairo=disabled -Dpdfium=disabled -Dpng=enabled -Dpoppler=disabled -Dquantizr=disabled -Drsvg=disabled -Dspng=disabled -Dtiff=enabled -Dwebp=enabled -Dzlib=enabled" ;;
+    cairo) echo "-Dc_link_args=-L$ROOT/proxy-libintl/lib -Dtests=disabled -Dxlib=disabled -Dxcb=disabled -Dquartz=disabled -Dfontconfig=disabled -Dfreetype=enabled -Dpng=enabled -Dzlib=enabled -Dglib=enabled -Dspectre=disabled -Dsymbol-lookup=disabled -Dlzo=disabled -Ddwrite=disabled" ;;
+    libvips) echo "-Dc_link_args=-L$ROOT/proxy-libintl/lib -Dcpp_link_args=-L$ROOT/proxy-libintl/lib -Dmodules=disabled -Dintrospection=disabled -Dexamples=false -Dcplusplus=true -Dcfitsio=disabled -Dcgif=disabled -Dexif=disabled -Dfftw=disabled -Dfontconfig=disabled -Darchive=disabled -Dheif=disabled -Dhighway=disabled -Dimagequant=disabled -Djpeg=enabled -Djpeg-xl=disabled -Dlcms=enabled -Dmagick=disabled -Dmatio=disabled -Dnifti=disabled -Dopenexr=disabled -Dopenjpeg=disabled -Dopenslide=disabled -Dorc=disabled -Dpangocairo=disabled -Dpdfium=disabled -Dpng=enabled -Dpoppler=disabled -Dquantizr=disabled -Drsvg=disabled -Dspng=disabled -Dtiff=enabled -Dwebp=enabled -Dzlib=enabled" ;;
     *) return 1 ;;
   esac
 }
