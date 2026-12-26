@@ -1,6 +1,9 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 1.5.4
+# Fork doctoralvarez/Nyxian — version 1.5.5
 # Changelog:
+#  - 1.5.5 (2026-12-26 14:19 America/Mazatlan): libwebp needs libsharpyuv ("_SharpYuvConvert" undefined when
+#    vips' tools linked): libvips links it explicitly, and flatten_pc moves a Requires.private module
+#    it keeps into Requires (a static library's dependencies must reach the link line).
 #  - 1.5.4 (2026-12-26 14:01 America/Mazatlan): libvips runs glib's code generators (glib-mkenums) on the Mac
 #    while it builds: Homebrew's glib gives them when they are missing.
 #  - 1.5.3 (2026-12-26 13:47 America/Mazatlan): the wrap-mode choice is made before meson setup (a case inside
@@ -180,7 +183,7 @@ recipe_meson_args() {
     glib) echo "--wrap-mode=default --force-fallback-for=intl -Dtests=false -Dintrospection=disabled -Dnls=disabled -Dlibmount=disabled -Dselinux=disabled -Dxattr=false -Dsysprof=disabled -Dman-pages=disabled -Ddocumentation=false -Dlibelf=disabled -Doss_fuzz=disabled" ;;
     pixman) echo "-Dtests=disabled -Ddemos=disabled -Dgtk=disabled -Dlibpng=disabled -Dopenmp=disabled -Da64-neon=disabled" ;;
     cairo) echo "-Dc_link_args=-L$ROOT/glib/lib -Dtests=disabled -Dxlib=disabled -Dxcb=disabled -Dquartz=disabled -Dfontconfig=disabled -Dfreetype=enabled -Dpng=enabled -Dzlib=enabled -Dglib=enabled -Dspectre=disabled -Dsymbol-lookup=disabled -Dlzo=disabled -Ddwrite=disabled" ;;
-    libvips) echo "-Dc_link_args=-L$ROOT/glib/lib -Dcpp_link_args=-L$ROOT/glib/lib -Dmodules=disabled -Dintrospection=disabled -Dexamples=false -Dcplusplus=true -Dcfitsio=disabled -Dcgif=disabled -Dexif=disabled -Dfftw=disabled -Dfontconfig=disabled -Darchive=disabled -Dheif=disabled -Dhighway=disabled -Dimagequant=disabled -Djpeg=enabled -Djpeg-xl=disabled -Dlcms=enabled -Dmagick=disabled -Dmatio=disabled -Dnifti=disabled -Dopenexr=disabled -Dopenjpeg=disabled -Dopenslide=disabled -Dorc=disabled -Dpangocairo=disabled -Dpdfium=disabled -Dpng=enabled -Dpoppler=disabled -Dquantizr=disabled -Drsvg=disabled -Dspng=disabled -Dtiff=enabled -Dwebp=enabled -Dzlib=enabled" ;;
+    libvips) echo "-Dc_link_args=-Wl,-L$ROOT/glib/lib,-L$ROOT/libwebp/lib,-lsharpyuv -Dcpp_link_args=-Wl,-L$ROOT/glib/lib,-L$ROOT/libwebp/lib,-lsharpyuv -Dmodules=disabled -Dintrospection=disabled -Dexamples=false -Dcplusplus=true -Dcfitsio=disabled -Dcgif=disabled -Dexif=disabled -Dfftw=disabled -Dfontconfig=disabled -Darchive=disabled -Dheif=disabled -Dhighway=disabled -Dimagequant=disabled -Djpeg=enabled -Djpeg-xl=disabled -Dlcms=enabled -Dmagick=disabled -Dmatio=disabled -Dnifti=disabled -Dopenexr=disabled -Dopenjpeg=disabled -Dopenslide=disabled -Dorc=disabled -Dpangocairo=disabled -Dpdfium=disabled -Dpng=enabled -Dpoppler=disabled -Dquantizr=disabled -Drsvg=disabled -Dspng=disabled -Dtiff=enabled -Dwebp=enabled -Dzlib=enabled" ;;
     *) return 1 ;;
   esac
 }
@@ -561,7 +564,11 @@ flatten_pc() {
       if ls "$ROOT"/*/lib/pkgconfig/"$m".pc >/dev/null 2>&1; then keep="$keep $m"
       else case "$m" in zlib) extra="$extra -lz" ;; libpng*) extra="$extra -lpng" ;; *) extra="$extra -l${m#lib}" ;; esac; fi
     done
-    /usr/bin/sed -i '' -E "s|^Requires\.private:.*$|Requires.private:$keep|" "$f"
+    /usr/bin/sed -i '' -E "s|^Requires\.private:.*$|Requires.private:|" "$f"
+    if [ -n "$keep" ]; then
+      if grep -q '^Requires:' "$f"; then /usr/bin/sed -i '' -E "s|^(Requires:.*)$|\1$keep|" "$f"
+      else printf 'Requires:%s\n' "$keep" >> "$f"; fi
+    fi
     if [ -n "$priv$extra" ]; then
       /usr/bin/sed -i '' -E "s|^(Libs:.*)$|\1 $priv$extra|" "$f"
     fi
