@@ -38,7 +38,7 @@ on:
       mac:
         description: "Which Mac"
         type: choice
-        options: [auto, github-xcode27, github-latest, github-intel]
+        options: [auto, henge, github-xcode27, github-latest, github-intel]
         default: auto
 
 permissions:
@@ -65,7 +65,10 @@ jobs:
           MAC: ${{ github.event.inputs.mac || 'auto' }}
         run: |
           choice='"xcode-27"'
-          if [ "$MAC" = "github-latest" ]; then
+          # 2026-12-26 17:42: "henge", your Mac's other runner (free while "nyxian" builds the app)
+          if [ "$MAC" = "henge" ]; then
+            choice='["self-hosted","henge"]'
+          elif [ "$MAC" = "github-latest" ]; then
             choice='"macos-latest"'
           elif [ "$MAC" = "github-intel" ]; then
             choice='"macos-15-intel"'

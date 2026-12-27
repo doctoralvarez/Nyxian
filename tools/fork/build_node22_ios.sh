@@ -1,6 +1,9 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 0.7.0
+# Fork doctoralvarez/Nyxian — version 0.8.0
 # Changelog:
+#  - 0.8.0 (2026-12-26 17:42 America/Mazatlan): ICU with English and Spanish (small-icu, --with-icu-locales=en,es):
+#    Unicode regular expressions (\p{Lu}: prettier), Intl in Spanish (dates, numbers, collation with
+#    the ñ and accents), toLocaleUpperCase/normalize. Before: --with-intl=none. Needs proper testing.
 #  - 0.7.0 (2026-12-24 05:16 America/Mazatlan): Node 22 compiled (96 min) and
 #    NodeMobile linked, but the node_start check failed: grep -q stopped
 #    reading nm's output and, with pipefail, the broken pipe counted as
@@ -106,7 +109,7 @@ cd "$SRC"
 start=$(date +%s)
 set +e
 ( GYP_DEFINES="target_arch=arm64 host_os=mac target_os=ios" ./configure \
-    --dest-os=ios --dest-cpu=arm64 --with-intl=none --cross-compiling --enable-static \
+    --dest-os=ios --dest-cpu=arm64 --with-intl=small-icu --with-icu-locales=en,es --cross-compiling --enable-static \
     --openssl-no-asm --v8-options=--jitless --without-node-code-cache --without-node-snapshot \
   && GYP_DEFINES="target_arch=arm64 host_os=mac target_os=ios" make -j"$(getconf _NPROCESSORS_ONLN)" ) > "$WORK/build.log" 2>&1 &
 pid=$!
