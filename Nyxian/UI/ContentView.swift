@@ -21,8 +21,10 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.64.1
+ Fork doctoralvarez/Nyxian — version 1.65.0
  Changelog:
+  - 1.65.0 (2026-12-26 17:39 America/Mazatlan): rootfs/node_modules links to the bundled npm packages, so import() and
+    ES-module imports find them too (vega has top-level await: require() cannot load it).
   - 1.64.1 (2026-12-26 17:33 America/Mazatlan): nyxian_gyp 1.4.0 inside: argon2's _FORTIFY_SOURCE check answered without
     starting node (that node hung on the iPad).
   - 1.64.0 (2026-12-26 14:46 America/Mazatlan): fontconfig for Node's native modules (canvas): FONTCONFIG_FILE points at
@@ -9751,9 +9753,27 @@ enum ForkNode {
         return conf.path
     }
 
+    /// fork 1.65.0: import() and "import x from" do not use NODE_PATH, but they look in node_modules of
+    /// every parent folder: rootfs/node_modules (a link to the bundled packages) serves any folder under
+    /// rootfs, after the project's own node_modules. A real folder of that name is left alone.
+    static func linkBundledModules() {
+        let fm = FileManager.default
+        let link = rootfs.appendingPathComponent("node_modules")
+        let target = home.appendingPathComponent("lib/nyxian_modules/node_modules")
+        guard fm.fileExists(atPath: target.path) else { return }
+        if let current = try? fm.destinationOfSymbolicLink(atPath: link.path) {
+            if current == target.path { return }
+            try? fm.removeItem(at: link)
+        } else if fm.fileExists(atPath: link.path) {
+            return
+        }
+        try? fm.createSymbolicLink(at: link, withDestinationURL: target)
+    }
+
     static func environment(launcher: String) -> [String: String] {
         let tmp = userHome.appendingPathComponent("tmp")
         try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        linkBundledModules()
         return [
             "FONTCONFIG_FILE": fontConfig(),
             "NYXIAN_NODE": launcher,

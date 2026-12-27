@@ -14,7 +14,9 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 ## 2.30.2 — 2026-12-26 17:33 (America/Mazatlan)
 - npm native modules: binding.gyp's `node -p "/regex/.test(process.env...)"` (argon2) is answered by nyxian_gyp
-  itself; the node it started for that hung on the iPad (now stops after 20 s). Needs proper testing.
+  itself; the node it started for that hung on the iPad (now stops after 20 s).
+- rootfs/node_modules links to the bundled npm packages: import() and `import x from` find them (vega needs
+  import(): it has top-level await). Needs proper testing.
 ## 2.30.1 — 2026-12-26 14:34 (America/Mazatlan)
 - sharp 0.35.6 comes with Nyxian, with its iOS native module (node-addons.yml builds it on your Mac over the
   iOS libvips 8.18.8; glib, cairo, pixman, lcms2, expat now build for iOS too). Bundled .node files are signed.
