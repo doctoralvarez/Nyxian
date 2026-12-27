@@ -161,6 +161,13 @@ jobs:
         with:
           submodules: false
 
+      - name: Live progress (fork, tools/fork/ci/live.sh)
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.SDK_REPO_TOKEN }}
+        run: nohup bash tools/fork/ci/live.sh "${{ github.workflow }}" >/dev/null 2>&1 &
+
       - name: Set up Python 3.14 (fork, terminal test)
         id: setup-python
         # fork: the Xcode 27 Mac has no tool cache under /Users/runner; then Homebrew's

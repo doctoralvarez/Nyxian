@@ -12,6 +12,11 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+
+## CI — 2026-12-26 20:31 (America/Mazatlan)
+- Live progress for builds on your Mac (build, ios-wheels, node22-ios, node-addons): tools/fork/ci/live.sh reads the
+  runner's live log every minute and publishes live-<workflow>.txt on nyxian-sdk's "live" release (step, elapsed,
+  last lines, % and time left against the last run of the same workflow). Needs proper testing.
 ## 2.30.2 — 2026-12-26 17:33 (America/Mazatlan)
 - npm native modules: binding.gyp's `node -p "/regex/.test(process.env...)"` (argon2) is answered by nyxian_gyp
   itself; the node it started for that hung on the iPad (now stops after 20 s).

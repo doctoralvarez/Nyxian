@@ -177,6 +177,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Live progress (fork, tools/fork/ci/live.sh)
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.SDK_REPO_TOKEN }}
+        run: nohup bash tools/fork/ci/live.sh "${{ github.workflow }}" >/dev/null 2>&1 &
+
       - uses: actions/setup-python@v5
         id: setup-python
         # your Mac has no tool cache under /Users/runner: then Homebrew's (below)

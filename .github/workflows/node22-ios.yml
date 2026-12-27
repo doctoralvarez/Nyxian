@@ -121,6 +121,13 @@ jobs:
         with:
           sparse-checkout: tools/fork
 
+      - name: Live progress (fork, tools/fork/ci/live.sh)
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.SDK_REPO_TOKEN }}
+        run: nohup bash tools/fork/ci/live.sh "${{ github.workflow }}" >/dev/null 2>&1 &
+
       - name: Free disk (GitHub's Macs only)
         if: runner.environment == 'github-hosted'
         timeout-minutes: 10
