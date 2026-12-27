@@ -1,6 +1,8 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 0.8.0
+# Fork doctoralvarez/Nyxian — version 0.8.1
 # Changelog:
+#  - 0.8.1 (2026-12-26 17:43 America/Mazatlan): full ICU (every language: --with-intl=full-icu; configure downloads
+#    ICU's full source) instead of English and Spanish only. About 25-30 MB more.
 #  - 0.8.0 (2026-12-26 17:42 America/Mazatlan): ICU with English and Spanish (small-icu, --with-icu-locales=en,es):
 #    Unicode regular expressions (\p{Lu}: prettier), Intl in Spanish (dates, numbers, collation with
 #    the ñ and accents), toLocaleUpperCase/normalize. Before: --with-intl=none. Needs proper testing.
@@ -109,7 +111,7 @@ cd "$SRC"
 start=$(date +%s)
 set +e
 ( GYP_DEFINES="target_arch=arm64 host_os=mac target_os=ios" ./configure \
-    --dest-os=ios --dest-cpu=arm64 --with-intl=small-icu --with-icu-locales=en,es --cross-compiling --enable-static \
+    --dest-os=ios --dest-cpu=arm64 --with-intl=full-icu --download=icu --cross-compiling --enable-static \
     --openssl-no-asm --v8-options=--jitless --without-node-code-cache --without-node-snapshot \
   && GYP_DEFINES="target_arch=arm64 host_os=mac target_os=ios" make -j"$(getconf _NPROCESSORS_ONLN)" ) > "$WORK/build.log" 2>&1 &
 pid=$!
