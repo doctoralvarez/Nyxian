@@ -1,4 +1,7 @@
-# Fork doctoralvarez/Nyxian - nyxian_gyp 1.3.1
+# Fork doctoralvarez/Nyxian - nyxian_gyp 1.4.0
+# 1.4.0 (2026-12-26 17:33 America/Mazatlan): node -p "/regex/.test(process.env.A || '' + ...)" (argon2's
+#   _FORTIFY_SOURCE check) is answered here: the node started for it hung on the iPad. That node
+#   now waits 20 s, not 60.
 # 1.3.1 (2026-12-26 12:35 America/Mazatlan): that node runs in the shell's own process group (in a group of its
 #   own it could be stopped by the terminal and npm i argon2 hung), is stopped after 60 s, and says so.
 # 1.3.0 (2026-12-26 11:50 America/Mazatlan): a <!(node -p ...) not answered here runs real node through Nyxian's
@@ -63,6 +66,42 @@ def _package_dir(name, start):
         folder = parent
 
 
+def _js_expression(command):
+    """The JavaScript after node's -p/-e/--print, or None."""
+    try:
+        argv = shlex.split(command) if isinstance(command, str) else [str(a) for a in command]
+    except ValueError:
+        return None
+    for i, arg in enumerate(argv[:-1]):
+        if arg in ("-p", "-e", "--print", "--eval"):
+            return argv[i + 1]
+    return None
+
+
+def _env_regex_test(command):
+    """/regex/flags.test(process.env.A || '' + ...): 'true' or 'false' from this environment."""
+    expr = _js_expression(command)
+    if not expr:
+        return None
+    expr = expr.strip()
+    if expr.startswith("console.log(") and expr.endswith(")"):
+        expr = expr[len("console.log("):-1].strip()
+    m = re.fullmatch(r"/(.+)/([a-z]*)\.test\((.*)\)", expr, re.S)
+    if not m:
+        return None
+    pattern, flags, arg = m.groups()
+    names = re.findall(r"process\.env\.([A-Za-z_][A-Za-z0-9_]*)", arg)
+    rest = re.sub(r"process\.env\.[A-Za-z_][A-Za-z0-9_]*|\|\||''|\"\"|[+()\s]", "", arg)
+    if not names or rest:
+        return None
+    value = "".join(os.environ.get(n, "") for n in names)
+    py = (re.I if "i" in flags else 0) | (re.M if "m" in flags else 0) | (re.S if "s" in flags else 0)
+    try:
+        return "true" if re.search(pattern, value, py) else "false"
+    except re.error:
+        return None
+
+
 def _answer(command, cwd):
     """What `node -p/-e "require('x')..."` would print, for the packages binding.gyp files ask."""
     text = command if isinstance(command, str) else " ".join(command)
@@ -71,6 +110,9 @@ def _answer(command, cwd):
         if "split" in text and "[0]" in text:
             return version.split(".")[0]
         return ("v" + version) if "process.version)" in text or text.rstrip('"\' ').endswith("process.version") else version
+    tested = _env_regex_test(command)
+    if tested is not None:
+        return tested
     m = re.search(r"""require\(\s*['"]([^'"]+)['"]\s*\)((?:\.[A-Za-z_]+)*)""", text)
     if not m or "node" not in text.split()[0]:
         raise RuntimeError("cannot run '%s' on iOS (no child processes)" % text)
@@ -122,7 +164,7 @@ def _run_node(command, cwd):
     import select
     import signal
     import time
-    chunks, deadline = [], time.time() + 60
+    chunks, deadline = [], time.time() + 20
     while True:
         left = deadline - time.time()
         ready = select.select([read_end], [], [], max(left, 0))[0] if left > 0 else []
@@ -136,7 +178,7 @@ def _run_node(command, cwd):
                 os.waitpid(pid, 0)
             except OSError:
                 pass
-            raise RuntimeError("'%s' did not answer in 60 s" % command)
+            raise RuntimeError("'%s' did not answer in 20 s" % command)
         chunk = os.read(read_end, 65536)
         if not chunk:
             break
