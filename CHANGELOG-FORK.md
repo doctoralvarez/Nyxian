@@ -13,6 +13,14 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+## CI — 2026-12-26 23:43 (America/Mazatlan)
+- One folder per project on your Mac for everything a build can reuse, shared by all its runners (nyxian, henge
+  or a new one): ~/Library/Caches/NyxianBuild/<project>/ccache (+ work/ for kept sources). tools/fork/ci/mac_cache.sh
+  1.0.0; node22-ios.yml 0.8.0 (also keeps the Node sources and build folder: build_node22_ios.sh 0.9.0, with a lock);
+  ios-wheels.yml 1.14.0 (R packages and the C/C++ libraries through ccache); node-addons.yml 1.1.0; build.yml 1.4.0
+  (wasm ccache, Xcode's compilation cache path shared, disk cleanup trims these folders). Paths under each runner's
+  _work folder are relative for ccache, so one runner's objects are hits for the other. Your Mac no longer uploads
+  ccache to GitHub's cache (GitHub's Macs still do). Needs proper testing.
 ## 2.30.3 — 2026-12-26 23:23 (America/Mazatlan)
 - Node 22 now built with full ICU (node22-ios-22.9.0-728c1b6.zip): Intl works in every language (dates, numbers,
   collation, Unicode property escapes like \p{Lu}), so prettier and other tools that need it now run.

@@ -1,6 +1,11 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 0.8.1
+# Fork doctoralvarez/Nyxian — version 0.9.0
 # Changelog:
+#  - 0.9.0 (2026-12-26 23:43 America/Mazatlan): NODE22_WORK (set by node22-ios.yml on your Mac): sources, ICU
+#    download, build folder and the Node download are kept in one folder shared by all your Mac's runners,
+#    so make redoes only what changed (and ccache covers the rest). A lock stops two runners from using it
+#    at once: the second one builds in its temp folder (ccache still helps). The build log stays in
+#    RUNNER_TEMP/node22-ios. Needs proper testing.
 #  - 0.8.1 (2026-12-26 17:43 America/Mazatlan): full ICU (every language: --with-intl=full-icu; configure downloads
 #    ICU's full source) instead of English and Spanish only. About 25-30 MB more.
 #  - 0.8.0 (2026-12-26 17:42 America/Mazatlan): ICU with English and Spanish (small-icu, --with-icu-locales=en,es):
@@ -44,10 +49,25 @@ set -euo pipefail
 BRANCH="${1:-update22-9-0}"
 NODE_VER="${2:-22.9.0}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-WORK="${RUNNER_TEMP:-/tmp}/node22-ios"
+TEMP_WORK="${RUNNER_TEMP:-/tmp}/node22-ios"
+WORK="$TEMP_WORK"
+# 0.9.0: kept folder on your Mac (one runner at a time; a lock with the owner's pid)
+if [ -n "${NODE22_WORK:-}" ]; then
+  mkdir -p "$(dirname "$NODE22_WORK")"
+  LOCK="$NODE22_WORK.lock"
+  if mkdir "$LOCK" 2>/dev/null || { ! kill -0 "$(cat "$LOCK/pid" 2>/dev/null || echo 0)" 2>/dev/null && rm -rf "$LOCK" && mkdir "$LOCK" 2>/dev/null; }; then
+    echo $$ > "$LOCK/pid"
+    trap 'rm -rf "$LOCK"' EXIT
+    WORK="$NODE22_WORK"
+    echo ">>> kept build folder (shared by your Mac's runners): $WORK"
+  else
+    echo ">>> the kept build folder is in use by another runner: building in $TEMP_WORK (ccache still helps)"
+  fi
+fi
 OUT_DIR="${OUT_DIR:-$WORK/out}"
 SRC="$WORK/src"
-mkdir -p "$WORK" "$OUT_DIR"
+LOG="$TEMP_WORK/build.log"
+mkdir -p "$WORK" "$OUT_DIR" "$TEMP_WORK"
 
 if [ "$(uname -m)" != "arm64" ]; then
   echo "!! this Mac is $(uname -m): Node 22 for iOS builds only on Apple silicon Macs (arm64)"
@@ -113,21 +133,21 @@ set +e
 ( GYP_DEFINES="target_arch=arm64 host_os=mac target_os=ios" ./configure \
     --dest-os=ios --dest-cpu=arm64 --with-intl=full-icu --download=icu --cross-compiling --enable-static \
     --openssl-no-asm --v8-options=--jitless --without-node-code-cache --without-node-snapshot \
-  && GYP_DEFINES="target_arch=arm64 host_os=mac target_os=ios" make -j"$(getconf _NPROCESSORS_ONLN)" ) > "$WORK/build.log" 2>&1 &
+  && GYP_DEFINES="target_arch=arm64 host_os=mac target_os=ios" make -j"$(getconf _NPROCESSORS_ONLN)" ) > "$LOG" 2>&1 &
 pid=$!
 # a line every 2 minutes so the log shows it is alive
 while kill -0 "$pid" 2>/dev/null; do
   sleep 120
-  echo "  ... $(( ($(date +%s) - start) / 60 )) min · $(wc -l < "$WORK/build.log") log lines · $(tail -1 "$WORK/build.log" | cut -c1-160)"
+  echo "  ... $(( ($(date +%s) - start) / 60 )) min · $(wc -l < "$LOG") log lines · $(tail -1 "$LOG" | cut -c1-160)"
 done
 wait "$pid"
 status=$?
 set -e
-grep -E "error:" "$WORK/build.log" | head -40 || true
+grep -E "error:" "$LOG" | head -40 || true
 echo ">>> build finished with status $status after $(( ($(date +%s) - start) / 60 )) min"
 if [ "$status" -ne 0 ]; then
   echo ">>> last lines of the build log:"
-  tail -80 "$WORK/build.log"
+  tail -80 "$LOG"
   exit "$status"
 fi
 
@@ -159,6 +179,8 @@ echo "   NodeMobile: $(wc -l < "$WORK_NM/symbols.txt" | tr -d ' ') exported symb
 file "$LIB"
 
 echo ">>> npm and corepack (Node v$NODE_VER for macOS)"
+# 0.9.0: reuse the kept download
+[ -s "$WORK/node.tar.gz" ] && tar -tzf "$WORK/node.tar.gz" >/dev/null 2>&1 || \
 curl -fsSL --retry 8 --retry-delay 15 --retry-all-errors -o "$WORK/node.tar.gz" \
   "https://nodejs.org/dist/v${NODE_VER}/node-v${NODE_VER}-darwin-arm64.tar.gz"
 rm -rf "$WORK/node-v${NODE_VER}-darwin-arm64"

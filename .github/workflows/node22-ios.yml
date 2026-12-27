@@ -1,5 +1,9 @@
-# Fork doctoralvarez/Nyxian — version 0.7.0
+# Fork doctoralvarez/Nyxian — version 0.8.0
 # Changelog:
+#  - 0.8.0 (2026-12-26 23:43 America/Mazatlan): on your Mac, everything reusable stays in one folder shared by all its
+#    runners (~/Library/Caches/NyxianBuild/node22: ccache plus the kept sources and build folder,
+#    tools/fork/ci/mac_cache.sh and build_node22_ios.sh 0.9.0). No more uploading several GB to GitHub's
+#    cache from your Mac; GitHub's Macs keep using GitHub's cache. Needs proper testing.
 #  - 0.7.0 (2026-12-24 00:59 America/Mazatlan): GitHub's Xcode 27 Mac ran out
 #    of disk (36 GB free, errno 28 writing an 8 GB V8 library). On GitHub's
 #    Macs, other Xcodes, simulators and Android SDKs are deleted first (only
@@ -143,25 +147,23 @@ jobs:
           df -h / | tail -1
 
       - name: ccache (keeps compiled files between runs)
+        id: cc
         timeout-minutes: 8
         continue-on-error: true
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_INSTALL_CLEANUP: "1"
-          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+        # fork 0.8.0: on your Mac, one folder for every runner (tools/fork/ci/mac_cache.sh)
         run: |
-          command -v ccache >/dev/null || brew install --force-bottle ccache
-          ccache --version | head -1
+          bash tools/fork/ci/mac_cache.sh setup node22 15G "$RUNNER_TEMP/node22-ccache"
           {
-            echo "CCACHE_DIR=$RUNNER_TEMP/node22-ccache"
             echo "CC=ccache clang"
             echo "CXX=ccache clang++"
             echo "CC_host=ccache clang"
             echo "CXX_host=ccache clang++"
           } >> "$GITHUB_ENV"
 
+      # GitHub's Macs always; your Mac only the first time (nothing kept in its folder yet)
       - name: Restore compiled files of earlier runs
         id: ccache-restore
+        if: steps.cc.outputs.persist != 'true' || steps.cc.outputs.seed == 'true'
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/node22-ccache
@@ -170,13 +172,16 @@ jobs:
             node22-ccache-${{ runner.os }}-${{ runner.arch }}-${{ github.event.inputs.branch || 'update22-9-0' }}-
             node22-ccache-${{ runner.os }}-${{ runner.arch }}-
 
+      - name: Move them into the kept folder
+        if: steps.ccache-restore.outcome == 'success'
+        continue-on-error: true
+        run: bash tools/fork/ci/mac_cache.sh import node22 "$RUNNER_TEMP/node22-ccache"
+
       - name: Node 22 for iOS
         env:
           OUT_DIR: ${{ runner.temp }}/node22-out
-          CCACHE_MAXSIZE: 6G
-          CCACHE_COMPILERCHECK: content
-          CCACHE_BASEDIR: ${{ runner.temp }}/node22-ios/src
-          CCACHE_NOHASHDIR: "true"
+          # fork 0.8.0: on your Mac the sources and build folder are kept too (make redoes only what changed)
+          NODE22_WORK: ${{ env.NYX_KEEP_WORK }}
         run: bash tools/fork/build_node22_ios.sh "${{ github.event.inputs.branch || 'update22-9-0' }}" "${{ github.event.inputs.node_version || '22.9.0' }}"
 
       - name: Keep the compiled files for the next run (also after a failure)
@@ -184,7 +189,8 @@ jobs:
         run: command -v ccache >/dev/null && ccache --show-stats || true
 
       - name: Save compiled files in GitHub's cache
-        if: always()
+        # fork 0.8.0: only on GitHub's Macs; your Mac keeps them in its own folder (no slow upload)
+        if: always() && steps.cc.outputs.persist != 'true'
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/node22-ccache

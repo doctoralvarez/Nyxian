@@ -1,5 +1,7 @@
-# Fork doctoralvarez/Nyxian - version 1.0.0
+# Fork doctoralvarez/Nyxian - version 1.1.0
 # Changelog:
+#  - 1.1.0 (2026-12-26 23:43 America/Mazatlan): compiled files (ccache) kept on your Mac in one folder for all its runners
+#    (~/Library/Caches/NyxianBuild/node-addons, tools/fork/ci/mac_cache.sh). Needs proper testing.
 #  - 1.0.0 (2026-12-26 14:34 America/Mazatlan): native Node modules for iOS built on your Mac (sharp first:
 #    tools/fork/node-native/build_sharp.sh over the iOS libvips). The .node goes to nyxian-sdk's
 #    node-ios release; build.yml puts it inside Nyxian. Needs proper testing.
@@ -33,6 +35,7 @@ jobs:
       - name: Tools
         run: |
           for t in pkg-config meson ninja cmake ccache; do command -v $t >/dev/null || brew install $t; done
+          bash tools/fork/ci/mac_cache.sh setup node-addons 3G
       - name: Build
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,5 +1,9 @@
-# Fork doctoralvarez/Nyxian — version 1.13.0
+# Fork doctoralvarez/Nyxian — version 1.14.0
 # Changelog:
+#  - 1.14.0 (2026-12-26 23:43 America/Mazatlan): on your Mac, compiled files are kept in one folder shared by all its
+#    runners (tools/fork/ci/mac_cache.sh): ~/Library/Caches/NyxianBuild/rpkgs and .../native. The C/C++
+#    libraries (native.sh: CMake and Meson) now go through ccache too. GitHub's cache is used only on
+#    GitHub's Macs (and once on yours, to seed the folder). Needs proper testing.
 #  - 1.13.0 (2026-12-26 12:03 America/Mazatlan): "where" can be henge (your Mac's other runner); auto and
 #    own-mac take it when the "nyxian" runner is busy and "henge" is free, so an app build and an
 #    R/wheels build run at the same time on your Mac.
@@ -210,6 +214,14 @@ jobs:
           ninja --version
           xcrun --sdk iphoneos --show-sdk-version
 
+      - name: ccache for the C/C++ libraries (kept on your Mac for every runner)
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          bash tools/fork/ci/mac_cache.sh setup native 6G
+          # CMake (3.17+) reads these; Meson finds ccache on its own
+          { echo "CMAKE_C_COMPILER_LAUNCHER=ccache"; echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"; } >> "$GITHUB_ENV"
+
       - name: Build
         env:
           CIBW_PLATFORM: ios
@@ -351,20 +363,26 @@ jobs:
           gh release upload ios-wheels wheelhouse/*.whl -R "$GITHUB_REPOSITORY" --clobber
 
       - name: ccache for R packages
+        id: rcc
         if: github.event.inputs.rpkgs != ''
         timeout-minutes: 8
         continue-on-error: true
         run: |
-          command -v ccache >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install --force-bottle ccache
-          echo "CCACHE_DIR=$RUNNER_TEMP/rpkgs-ccache" >> "$GITHUB_ENV"
+          bash tools/fork/ci/mac_cache.sh setup rpkgs 4G "$RUNNER_TEMP/rpkgs-ccache"
 
       - name: Restore compiled R files of earlier runs
-        if: github.event.inputs.rpkgs != ''
+        id: rcache-restore
+        if: github.event.inputs.rpkgs != '' && (steps.rcc.outputs.persist != 'true' || steps.rcc.outputs.seed == 'true')
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/rpkgs-ccache
           key: rpkgs-ccache-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
           restore-keys: rpkgs-ccache-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Move them into the kept folder
+        if: steps.rcache-restore.outcome == 'success'
+        continue-on-error: true
+        run: bash tools/fork/ci/mac_cache.sh import rpkgs "$RUNNER_TEMP/rpkgs-ccache"
 
       - name: R packages for iOS
         if: github.event.inputs.rpkgs != ''
@@ -372,10 +390,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REBUILD: ${{ github.event.inputs.rebuild || 'false' }}
           RPKGS: ${{ github.event.inputs.rpkgs }}
-          CCACHE_MAXSIZE: 3G
-          CCACHE_COMPILERCHECK: content
-          CCACHE_BASEDIR: ${{ runner.temp }}
-          CCACHE_NOHASHDIR: "true"
+          # fork 1.14.0: CCACHE_DIR, size and base_dir come from mac_cache.sh (the runner's _work folder)
+          # the R step must not use the native libraries' cache folder
+          CCACHE_DIR: ${{ steps.rcc.outputs.ccache_dir }}
         run: |
           # R unpacks each package under TMPDIR: inside CCACHE_BASEDIR, paths match between runs
           export TMPDIR="$RUNNER_TEMP/rtmp"; mkdir -p "$TMPDIR"
@@ -392,7 +409,7 @@ jobs:
           fi
 
       - name: Save compiled R files in GitHub's cache
-        if: always() && github.event.inputs.rpkgs != ''
+        if: always() && github.event.inputs.rpkgs != '' && steps.rcc.outputs.persist != 'true'
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/rpkgs-ccache
