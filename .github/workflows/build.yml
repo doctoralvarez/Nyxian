@@ -381,7 +381,8 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.SDK_REPO_TOKEN }}
-          NODE22_ASSET: node22-ios-22.9.0-6ab49cf.zip
+          # 2026-12-26 23:23 (America/Mazatlan): Node 22 with full ICU (Intl in every language)
+          NODE22_ASSET: node22-ios-22.9.0-728c1b6.zip
         run: |
           mkdir -p Shared
           gh release download node-ios -R doctoralvarez/nyxian-sdk -p "$NODE22_ASSET" -O Shared/node-ios.zip --clobber

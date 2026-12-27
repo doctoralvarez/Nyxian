@@ -13,6 +13,10 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+## 2.30.3 — 2026-12-26 23:23 (America/Mazatlan)
+- Node 22 now built with full ICU (node22-ios-22.9.0-728c1b6.zip): Intl works in every language (dates, numbers,
+  collation, Unicode property escapes like \p{Lu}), so prettier and other tools that need it now run.
+  Needs proper testing.
 ## CI — 2026-12-26 20:31 (America/Mazatlan)
 - Live progress for builds on your Mac (build, ios-wheels, node22-ios, node-addons): tools/fork/ci/live.sh reads the
   runner's live log every minute and publishes live-<workflow>.txt on nyxian-sdk's "live" release (step, elapsed,
