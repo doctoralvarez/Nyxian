@@ -1,6 +1,9 @@
 /*
- Fork doctoralvarez/Nyxian — version 1.7.0
+ Fork doctoralvarez/Nyxian — version 1.8.0
  Changelog:
+  - 1.8.0 (2026-12-27 16:52 America/Mazatlan): Safari web extensions (com.apple.Safari.web-extension): a folder whose
+    Info-extra.plist / Info.plist declares that point, or whose code uses SFExtensionMessageKey, is imported
+    as an extension of the app (its NSExtension and Resources kept), not as shared code. Needs proper testing.
   - 1.7.0 (2026-12-20 18:25 America/Mazatlan): C, C++ and Objective-C sources. They (and their headers) were
     copied into Resources, which is never compiled ("undefined symbol" at the
     link); now they keep their folders at the project's root, like the Swift
@@ -98,6 +101,18 @@ enum ForkAppZipImport {
         case widget = "Widget"
         case share = "Share"
         case broadcast = "Broadcast Upload"
+        case safari = "Safari Web Extension"
+
+        /// 1.8: the kinds that go into the app as PlugIns/<Name>.appex
+        var isExtension: Bool { self == .widget || self == .share || self == .broadcast || self == .safari }
+        var suffix: String {
+            switch self {
+            case .widget: return "Widget"
+            case .broadcast: return "Broadcast"
+            case .safari: return "SafariExtension"
+            default: return "Share"
+            }
+        }
         case shared = "Shared code"
     }
 
@@ -349,7 +364,7 @@ enum ForkAppZipImport {
             if let best = matches.max(by: { $0.name.count < $1.name.count }) { return best.name }
             return apps.count == 1 ? apps[0].name : nil
         }
-        for part in parts where part.kind == .widget || part.kind == .share || part.kind == .broadcast {
+        for part in parts where part.kind.isExtension {
             guard let o = owner(part) else {
                 notes.append("\"\(part.name)\" (\(part.kind.rawValue.lowercased())): no app has a name it starts with; it was left out.")
                 continue
@@ -464,7 +479,7 @@ enum ForkAppZipImport {
     }
 
     private static func order(_ k: Kind) -> Int {
-        switch k { case .app: return 0; case .widget: return 1; case .share: return 2; case .broadcast: return 3; case .shared: return 4 }
+        switch k { case .app: return 0; case .widget: return 1; case .share: return 2; case .broadcast: return 3; case .safari: return 4; case .shared: return 5 }
     }
 
     /// App, widget, Share extension, or code they share
@@ -473,6 +488,7 @@ enum ForkAppZipImport {
         for plist in files(in: folder) where plist.pathExtension == "plist" {
             if let point = (readPlist(plist)["NSExtension"] as? [String: Any])?["NSExtensionPointIdentifier"] as? String {
                 if point.contains("broadcast-services-upload") { return .broadcast }
+                if point.contains("Safari.web-extension") { return .safari }
                 if point.contains("widgetkit") { return .widget }
                 if point.contains("share-services") { return .share }
             }
@@ -487,6 +503,10 @@ enum ForkAppZipImport {
         }
         if text.contains("WidgetBundle") || text.contains("WidgetConfiguration") || text.contains("ActivityConfiguration(") {
             return .widget
+        }
+        /* 1.8: a Safari web extension's native handler */
+        if text.contains("SFExtensionMessageKey") || text.contains("SFSafariExtensionHandler") {
+            return .safari
         }
         if text.contains("SLComposeServiceViewController") || text.contains("extensionContext") {
             return .share
@@ -516,6 +536,7 @@ enum ForkAppZipImport {
                 case .widget: what = "Widget extension"
                 case .share: what = "Share extension"
                 case .broadcast: what = "Broadcast Upload extension (ReplayKit)"
+                case .safari: what = "Safari web extension"
                 case .shared: what = "Shared code (copied into each project)"
                 }
                 lines.append("• \(what): \(p.name) — \(p.swiftCount) Swift file\(p.swiftCount == 1 ? "" : "s")")
@@ -539,8 +560,8 @@ enum ForkAppZipImport {
         guard let appPart = plan.parts.first(where: { $0.kind == .app }) else { return [] }
         let appExe = identifier(appPart.name, fallback: "ImportedApp")
         var out: [(part: Part, exe: String)] = [(part: appPart, exe: appExe)]
-        for part in plan.parts where part.kind == .widget || part.kind == .share || part.kind == .broadcast {
-            let kindSuffix = part.kind == .widget ? "Widget" : (part.kind == .broadcast ? "Broadcast" : "Share")
+        for part in plan.parts where part.kind.isExtension {
+            let kindSuffix = part.kind.suffix
             var exe = identifier(part.name, fallback: appExe + kindSuffix)
             if exe == appExe { exe += kindSuffix }
             out.append((part: part, exe: exe))
@@ -587,8 +608,8 @@ enum ForkAppZipImport {
             let app = try make(appPart, executable: appExe, bundle: appBundle, org: org, shared: shared, into: projectsURL,
                                existing: appExisting, notes: &notes)
             if appExisting == nil { created.append(app) } else { replaced.append(app) }
-            for part in plan.parts where part.kind == .widget || part.kind == .share || part.kind == .broadcast {
-                let kindSuffix = part.kind == .widget ? "Widget" : (part.kind == .broadcast ? "Broadcast" : "Share")
+            for part in plan.parts where part.kind.isExtension {
+                let kindSuffix = part.kind.suffix
                 var exe = identifier(part.name, fallback: appExe + kindSuffix)
                 if exe == appExe { exe += kindSuffix }
                 let extExisting = replace ? existingProject(executable: exe, name: part.name) : nil
@@ -758,6 +779,12 @@ enum ForkAppZipImport {
             extra["NSExtension"] = ns
         case .broadcast:
             extra["NSExtension"] = broadcastExtension(extra["NSExtension"] as? [String: Any] ?? [:], part: part)
+        case .safari:
+            /* 1.8: its own NSExtension stays; the point and the usual principal class if it says nothing */
+            var ns = extra["NSExtension"] as? [String: Any] ?? [:]
+            if ns["NSExtensionPointIdentifier"] == nil { ns["NSExtensionPointIdentifier"] = "com.apple.Safari.web-extension" }
+            if ns["NSExtensionPrincipalClass"] == nil { ns["NSExtensionPrincipalClass"] = "\(executable).SafariWebExtensionHandler" }
+            extra["NSExtension"] = ns
         case .share:
             extra["NSExtension"] = shareExtension(extra["NSExtension"] as? [String: Any] ?? [:], part: part,
                                                   executable: executable, notes: &notes)

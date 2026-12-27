@@ -21,8 +21,11 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.27.0
+ Fork doctoralvarez/Nyxian — version 1.28.0
  Changelog:
+  - 1.28.0 (2026-12-27 16:53 America/Mazatlan): Safari web extensions (com.apple.Safari.web-extension) are known: from
+    the code (SFExtensionMessageKey) when Info-extra.plist says nothing, with the principal class of the
+    class that adopts NSExtensionRequestHandling (or SafariWebExtensionHandler). Needs proper testing.
   - 1.27.0 (2026-12-20 15:55 America/Mazatlan): Preflight's compile check waits (up to 3 min) for a build
     of the project already running, such as the compile on save right after
     an import, instead of saying "Not compiled in Nyxian now".
@@ -930,6 +933,8 @@ enum ForkEmbeddedExtensions {
     /* fork 1.24: the kinds of extension Nyxian knows */
     static let sharePoint = "com.apple.share-services"
     static let broadcastPoint = "com.apple.broadcast-services-upload"
+    /* fork 1.28: Safari web extensions */
+    static let safariPoint = "com.apple.Safari.web-extension"
 
     /// fork 1.24: the extension's Swift code, read once per question
     private static func swiftText(_ ext: NXProject) -> String {
@@ -944,6 +949,7 @@ enum ForkEmbeddedExtensions {
     static func detectedPoint(_ ext: NXProject) -> String? {
         let text = swiftText(ext)
         if text.contains("RPBroadcastSampleHandler") { return broadcastPoint }
+        if text.contains("SFExtensionMessageKey") || text.contains("SFSafariExtensionHandler") { return safariPoint }
         if text.contains("WidgetBundle") || text.contains("WidgetConfiguration") || text.contains("ActivityConfiguration(") { return widgetPoint }
         if text.contains("SLComposeServiceViewController") || text.contains("extensionContext") { return sharePoint }
         return nil
@@ -993,6 +999,10 @@ enum ForkEmbeddedExtensions {
                 ns["NSExtensionPrincipalClass"] = cls
             }
             return ns
+        case safariPoint:
+            /* the class that answers browser.runtime.sendNativeMessage */
+            let handler = principalClass(ext, inheriting: "NSObject, NSExtensionRequestHandling") ?? "SafariWebExtensionHandler"
+            return ["NSExtensionPointIdentifier": safariPoint, "NSExtensionPrincipalClass": handler]
         default:
             return ["NSExtensionPointIdentifier": point]
         }

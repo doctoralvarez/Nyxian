@@ -13,6 +13,11 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+## 2.31.2 — 2026-12-27 16:53 (America/Mazatlan)
+- Safari web extensions (com.apple.Safari.web-extension) as app extensions: NXBuilder 1.28.0 knows the point
+  from the code (SFExtensionMessageKey) and gives it its principal class; the zip importer (ForkAppZipImport
+  1.8.0) imports such a folder as an extension of the app, with its NSExtension and Resources (manifest.json,
+  scripts, images). Needs proper testing.
 ## 2.31.1 — 2026-12-27 16:37 (America/Mazatlan)
 - nyxian-browser 1.1.0 (ForkWebRender.swift 1.1.0), closer to puppeteer/Chromium: shared cookies per browser,
   page events (console, pageerror, dialog, load, framenavigated, popup, requestfailed), dialogs answered by the
