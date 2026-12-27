@@ -13,6 +13,12 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+## 2.31.0 — 2026-12-27 16:17 (America/Mazatlan)
+- nyxian-browser: a puppeteer-like browser for Node scripts without Chromium. Pages are hidden WKWebViews inside
+  Nyxian (ForkWebRender.swift 1.0.0), driven over 127.0.0.1 with a token: launch, newPage, goto (web or local file),
+  setContent (relative images and CSS from the script's folder), evaluate, $eval, waitForSelector, click, type,
+  setViewport, screenshot (PNG/JPEG, whole page) and pdf (A4/Letter/A3/A5/Legal or a size, margins, landscape,
+  or one long page). Example tools/fork/node-examples/navegador.js. ContentView.swift 1.66.0. Needs proper testing.
 ## 2.30.4 — 2026-12-27 00:01 (America/Mazatlan)
 - argon2 (and any native npm module that picks code by architecture): the Node headers' config.gypi says x64 (made
   on an Intel Mac), which won over arm64, so x86 SSE code (opt.c) was compiled. nyxian_gyp 1.5.0 uses a copy of it

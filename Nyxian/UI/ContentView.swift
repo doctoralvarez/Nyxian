@@ -21,8 +21,10 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.65.1
+ Fork doctoralvarez/Nyxian — version 1.66.0
  Changelog:
+  - 1.66.0 (2026-12-27 16:17 America/Mazatlan): Node's environment starts the WKWebView server for scripts (ForkWebRender.swift)
+    and installs the npm module nyxian-browser next to the bundled packages. Needs proper testing.
   - 1.65.1 (2026-12-27 00:00 America/Mazatlan): embedded nyxian_gyp 1.5.0 (native npm modules are configured for arm64 even
     though the Node headers' config.gypi says x64: argon2 compiled Intel-only code). Needs proper testing.
   - 1.65.0 (2026-12-26 17:39 America/Mazatlan): rootfs/node_modules links to the bundled npm packages, so import() and
@@ -9792,7 +9794,10 @@ enum ForkNode {
         let tmp = userHome.appendingPathComponent("tmp")
         try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         linkBundledModules()
-        return [
+        // fork 1.66.0: nyxian-browser (WKWebView pages for scripts) and the address of its server
+        ForkWebRender.shared.installModule(in: home.appendingPathComponent("lib/nyxian_modules/node_modules"))
+        let browser = ForkWebRender.shared.environment()
+        return browser.merging([
             "FONTCONFIG_FILE": fontConfig(),
             "NYXIAN_NODE": launcher,
             "NYXIAN_NODE_HOME": home.path,
@@ -9809,7 +9814,7 @@ enum ForkNode {
             "npm_config_audit": "false",
             "npm_config_progress": "false",
             "TMPDIR": tmp.path,
-        ]
+        ]) { _, node in node }
     }
 
     static func launch(from presenter: UIViewController, arguments: [String], workingDirectory: URL?, title: String, closeOnExit: Bool = false, beforeLaunch: (() throws -> Void)? = nil, onExit: ((Int32) -> String?)? = nil) {
