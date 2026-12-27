@@ -13,6 +13,13 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+## 2.31.1 — 2026-12-27 16:37 (America/Mazatlan)
+- nyxian-browser 1.1.0 (ForkWebRender.swift 1.1.0), closer to puppeteer/Chromium: shared cookies per browser,
+  page events (console, pageerror, dialog, load, framenavigated, popup, requestfailed), dialogs answered by the
+  script, exposeFunction, evaluateOnNewDocument, goBack/goForward/reload, waitForNavigation, waitForNetworkIdle,
+  element handles ($, $$, $x, click, type, boundingBox, element screenshot), keyboard, mouse, hover, focus,
+  select, emulate(devices), extra headers, HTTP auth, JavaScript on/off, blockRequests (content rules),
+  networkLog, metrics, PDF printBackground/header/footer/pageRanges, transparent screenshots. Needs proper testing.
 ## 2.31.0 — 2026-12-27 16:17 (America/Mazatlan)
 - nyxian-browser: a puppeteer-like browser for Node scripts without Chromium. Pages are hidden WKWebViews inside
   Nyxian (ForkWebRender.swift 1.0.0), driven over 127.0.0.1 with a token: launch, newPage, goto (web or local file),
