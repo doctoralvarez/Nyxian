@@ -1,4 +1,7 @@
-# Fork doctoralvarez/Nyxian - nyxian_gyp 1.4.0
+# Fork doctoralvarez/Nyxian - nyxian_gyp 1.5.0
+# 1.5.0 (2026-12-27 00:00 America/Mazatlan): the Node headers' config.gypi was made on an Intel Mac (target_arch and host_arch
+#   'x64') and won over our arm64, so argon2 compiled its x86 SSE code (opt.c: emmintrin.h errors). A copy of
+#   config.gypi with both set to 'arm64' is used instead. Needs proper testing.
 # 1.4.0 (2026-12-26 17:33 America/Mazatlan): node -p "/regex/.test(process.env.A || '' + ...)" (argon2's
 #   _FORTIFY_SOURCE check) is answered here: the node started for it hung on the iPad. That node
 #   now waits 20 s, not 60.
@@ -248,9 +251,22 @@ def _load(build_file):
     home = _home()
     include = os.path.join(home, "include", "node")
     node_gyp = os.path.join(home, "lib/node_modules/npm/node_modules/node-gyp")
-    includes = [p for p in (os.path.join(include, "config.gypi"), os.path.join(node_gyp, "addon.gypi"),
-                            os.path.join(include, "common.gypi")) if os.path.isfile(p)]
     depth = os.path.dirname(os.path.abspath(build_file))
+    config = os.path.join(include, "config.gypi")
+    if os.path.isfile(config):
+        # 1.5.0: this device is arm64 whatever Mac made the headers
+        try:
+            with open(config) as f:
+                text = f.read()
+            text = re.sub(r"""(['"](?:target_arch|host_arch)['"]\s*:\s*)['"][^'"]*['"]""", r"\1'arm64'", text)
+            os.makedirs(os.path.join(depth, "build"), exist_ok=True)
+            config = os.path.join(depth, "build", "nyxian_config.gypi")
+            with open(config, "w") as f:
+                f.write(text)
+        except OSError:
+            pass
+    includes = [p for p in (config, os.path.join(node_gyp, "addon.gypi"),
+                            os.path.join(include, "common.gypi")) if os.path.isfile(p)]
     variables = {
         "OS": "mac", "host_arch": "arm64", "target_arch": "arm64", "nodedir": home, "node_root_dir": home,
         "node_gyp_dir": node_gyp, "node_lib_file": "", "node_module_version": "", "module_root_dir": depth,

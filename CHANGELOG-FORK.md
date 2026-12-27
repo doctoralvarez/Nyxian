@@ -13,6 +13,10 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+## 2.30.4 — 2026-12-27 00:01 (America/Mazatlan)
+- argon2 (and any native npm module that picks code by architecture): the Node headers' config.gypi says x64 (made
+  on an Intel Mac), which won over arm64, so x86 SSE code (opt.c) was compiled. nyxian_gyp 1.5.0 uses a copy of it
+  with target_arch/host_arch = arm64 (ContentView.swift 1.65.1). Needs proper testing.
 ## CI — 2026-12-26 23:43 (America/Mazatlan)
 - One folder per project on your Mac for everything a build can reuse, shared by all its runners (nyxian, henge
   or a new one): ~/Library/Caches/NyxianBuild/<project>/ccache (+ work/ for kept sources). tools/fork/ci/mac_cache.sh
