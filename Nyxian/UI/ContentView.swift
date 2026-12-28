@@ -21,8 +21,10 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.66.1
+ Fork doctoralvarez/Nyxian — version 1.67.0
  Changelog:
+  - 1.67.0 (2026-12-27 19:40 America/Mazatlan): a project whose only icon is a compiled Assets.car (an imported
+    app, Config/AssetCatalog) shows that icon in the project list (ForkAssetCatalogViewer). Needs proper testing.
   - 1.66.1 (2026-12-27 17:23 America/Mazatlan): Set App Icon says the icon is compiled on your Mac first, and the note when
     Assets.car is ready names the Mac that compiled it. Needs proper testing.
   - 1.66.0 (2026-12-27 16:17 America/Mazatlan): Node's environment starts the WKWebView server for scripts (ForkWebRender.swift)
@@ -2449,11 +2451,14 @@ enum ForkProjectIconLookup {
         let fm = FileManager.default
         guard let walker = fm.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) else { return nil }
         var best: (URL, Int)?
+        var catalog: URL?
         var visited = 0
         for case let url as URL in walker {
             visited += 1
             if visited > 4000 { break }
             let name = url.lastPathComponent
+            /* fork 1.67.0: an Assets.car, for when there is no AppIcon PNG */
+            if catalog == nil, name.lowercased().hasSuffix(".car") { catalog = url }
             if ["Cache", "Build", ".build", "node_modules", "__pycache__"].contains(name) {
                 walker.skipDescendants()
                 continue
@@ -2466,6 +2471,7 @@ enum ForkProjectIconLookup {
                 if size > (best?.1 ?? 0) { best = (file, size) }
             }
         }
+        if best == nil, let catalog { return ForkAssetCatalogViewer.cachedIconFile(of: catalog) }
         return best?.0
     }
 }

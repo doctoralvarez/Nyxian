@@ -20,6 +20,12 @@
  See LICENSE for the full license terms.
 */
 
+/*
+ Fork doctoralvarez/Nyxian — version 1.0.0
+ Changelog:
+  - 1.0.0 (2026-12-27 19:40 America/Mazatlan): .car files (compiled asset catalogs) get their own icon.
+*/
+
 import UIKit
 
 func shouldRemoveExtensionForFileName(fileName: String) -> Bool {
@@ -94,6 +100,9 @@ class FileIcon: UIView {
                 configureImageIcon(name: "app.gift.fill")
             case "png", "jpg", "jpeg", "gif", "svg":
                 configureImageIcon(name: "photo.fill")
+            case "car":
+                /* fork: a compiled asset catalog (Assets.car), opens as its pictures */
+                configureImageIcon(name: "photo.stack.fill")
             case "dylib", "o", "a":
                 configureImageIcon(name: "building.columns.fill")
             case "txt":

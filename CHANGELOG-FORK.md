@@ -13,6 +13,14 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+## 2.32.0 — 2026-12-27 19:40 (America/Mazatlan)
+
+- Assets.car (any compiled asset catalog) opens like a picture: tap it in the
+  file list and Quick Look shows every image inside (app icon renditions
+  too), one per swipe, read with Apple's CoreUI. Its row has its own icon.
+- The project list shows the icon of a project whose only icon is an
+  Assets.car.
+
 ## 2.31.4 — 2026-12-27 18:24 (America/Mazatlan)
 
 - Set App Icon: the asset-catalog release is created on nyxian-sdk's default

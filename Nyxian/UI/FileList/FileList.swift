@@ -21,8 +21,10 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.25.0
+ Fork doctoralvarez/Nyxian — version 1.26.0
  Changelog:
+  - 1.26.0 (2026-12-27 19:40 America/Mazatlan): an asset catalog (Assets.car, any .car) opens in Quick Look
+    like a picture: every image inside, one per swipe (ForkAssetCatalogViewer). Needs proper testing.
   - 1.25.0 (2026-12-09 17:33 America/Mazatlan): Export › Extensions shows each
     extension's kind: Widget, Share or Broadcast Upload.
   - 1.24.0 (2026-11-29): Export .ipa from the projects list (hold a project) builds
@@ -3931,7 +3933,7 @@ final class ForkQuickLook: NSObject, QLPreviewControllerDataSource {
     private init(urls: [URL]) { self.urls = urls }
     
     static func canPreview(_ url: URL) -> Bool {
-        previewable.contains(url.pathExtension.lowercased())
+        previewable.contains(url.pathExtension.lowercased()) || ForkAssetCatalogViewer.isCatalog(url)
     }
     
     static func present(_ url: URL, from presenter: UIViewController) {
@@ -3940,6 +3942,20 @@ final class ForkQuickLook: NSObject, QLPreviewControllerDataSource {
     
     /// Several files: swipe between them (the figures of one plt.show()).
     static func present(_ urls: [URL], from presenter: UIViewController) {
+        /* fork 1.26.0: an Assets.car shows the images inside it */
+        if urls.contains(where: { ForkAssetCatalogViewer.isCatalog($0) }) {
+            DispatchQueue.global(qos: .userInitiated).async {
+                let expanded = urls.flatMap { ForkAssetCatalogViewer.isCatalog($0) ? ForkAssetCatalogViewer.exportPNGs(of: $0) : [$0] }
+                DispatchQueue.main.async {
+                    if expanded.isEmpty {
+                        NXAlertDiagnosticPresenter.notifyUser(with: .warning, withMessage: "\(urls[0].lastPathComponent): no images could be read from this asset catalog.", withDelay: 0.0)
+                    } else {
+                        present(expanded, from: presenter)
+                    }
+                }
+            }
+            return
+        }
         guard !urls.isEmpty else { return }
         let source = ForkQuickLook(urls: urls)
         current = source
