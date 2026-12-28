@@ -21,8 +21,10 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.66.0
+ Fork doctoralvarez/Nyxian — version 1.66.1
  Changelog:
+  - 1.66.1 (2026-12-27 17:23 America/Mazatlan): Set App Icon says the icon is compiled on your Mac first, and the note when
+    Assets.car is ready names the Mac that compiled it. Needs proper testing.
   - 1.66.0 (2026-12-27 16:17 America/Mazatlan): Node's environment starts the WKWebView server for scripts (ForkWebRender.swift)
     and installs the npm module nyxian-browser next to the bundled packages. Needs proper testing.
   - 1.65.1 (2026-12-27 00:00 America/Mazatlan): embedded nyxian_gyp 1.5.0 (native npm modules are configured for arm64 even
@@ -3476,7 +3478,7 @@ extension ContentViewController {
                 try ForkAppIcon.install(image, in: project)
                 ForkProjectIconLookup.forget(project)
                 tableView.reloadData()
-                forkGitHubAlert("App Icon", "Saved. A square image of 1024 × 1024 works best.\nAssets.car (the App Store's asset catalog) is being compiled on a Mac in the background, a few minutes; the next .ipa you export carries it by itself.")
+                forkGitHubAlert("App Icon", "Saved. A square image of 1024 × 1024 works best.\nAssets.car (the App Store's asset catalog) is being compiled by actool on your Mac (GitHub's Mac if yours is busy or off) in the background; the next .ipa you export carries it by itself.")
                 /* fork 1.56.0: Assets.car compiled by itself (actool on a Mac) */
                 let name = project.projectConfig.displayName ?? (project.url as URL).lastPathComponent
                 ForkASCIconCompiler.autoCompile(project) { problem in
@@ -3484,7 +3486,10 @@ extension ContentViewController {
                         NXAlertDiagnosticPresenter.notifyUser(with: .warning, withMessage: "\(name) icon: \(problem)", withDelay: 0.0)
                     } else {
                         ForkProjectIconLookup.forget(project)
-                        NXAlertDiagnosticPresenter.notifyUser(with: .note, withMessage: "\(name): Assets.car ready, it goes into the next .ipa.", withDelay: 0.0)
+                        /* fork 1.66.1: which Mac compiled it (your Mac first) */
+                        let machine = ForkASCIconCompiler.lastMachine
+                        let whereText = machine.isEmpty ? "" : " (\(machine))"
+                        NXAlertDiagnosticPresenter.notifyUser(with: .note, withMessage: "\(name): Assets.car ready\(whereText), it goes into the next .ipa.", withDelay: 0.0)
                     }
                 }
             } catch {

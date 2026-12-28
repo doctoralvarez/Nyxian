@@ -13,6 +13,12 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+## 2.31.3 — 2026-12-27 17:24 (America/Mazatlan)
+- App icon: Set App Icon sends the icon to actool on your Mac first (iOS Asset Catalog workflow 1.2.0: a free
+  runner "nyxian" or "henge", GitHub's Mac only if both are busy or the Mac is off). Your Mac keeps each result
+  (~/Library/Caches/NyxianBuild/appicon), an icon already compiled is not sent again, Nyxian looks for the answer
+  every 4 s, a failure on the Mac comes back with its reason, and the note names the Mac that compiled it
+  (ForkAppStoreConnect.swift 1.17.0, ContentView.swift 1.66.1). Needs proper testing.
 ## 2.31.2 — 2026-12-27 16:53 (America/Mazatlan)
 - Safari web extensions (com.apple.Safari.web-extension) as app extensions: NXBuilder 1.28.0 knows the point
   from the code (SFExtensionMessageKey) and gives it its principal class; the zip importer (ForkAppZipImport

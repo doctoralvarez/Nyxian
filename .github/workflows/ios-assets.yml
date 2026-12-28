@@ -1,5 +1,12 @@
-# fork doctoralvarez/Nyxian — version 1.1.0
+# fork doctoralvarez/Nyxian — version 1.2.0
 # Changelog:
+#  - 1.2.0 (2026-12-27 17:23 America/Mazatlan): your Mac first. A small job on GitHub's Linux picks a FREE runner of your
+#    Mac (label "nyxian" or "henge"); if both are busy or the Mac is off, GitHub's Mac (macos-latest) does it,
+#    so an icon never waits behind a long build. On your Mac: the newest Xcode in /Applications is used even if
+#    xcode-select points to the Command Line Tools, no gh needed (curl), and every result is kept in
+#    ~/Library/Caches/NyxianBuild/appicon/<sha256 of the icon>-<minimum iOS>.zip, so the same icon comes back at
+#    once. A failure is sent back as <request>-error.txt so Nyxian stops waiting and shows why; the zip carries
+#    machine.txt (which Mac compiled it). Needs proper testing.
 #  - 1.1.0 (2026-11-22): the icon and the answer go through the private
 #    repository (doctoralvarez/nyxian-sdk, SDK_REPO_TOKEN), like App Store
 #    (Xcode): the PNG is no longer on this public repository's release, and
@@ -32,14 +39,45 @@ concurrency:
   group: ios-assets-${{ github.event.inputs.request }}
 
 jobs:
+  pick:
+    name: Pick the Mac (yours first)
+    runs-on: ubuntu-latest
+    outputs:
+      runs_on: ${{ steps.pick.outputs.runs_on }}
+    steps:
+      - id: pick
+        env:
+          STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          choice='"macos-latest"'
+          if [ -n "$STATUS_TOKEN" ]; then
+            runners=$(curl -fsS -H "Authorization: Bearer $STATUS_TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$REPO/actions/runners?per_page=100" 2>/dev/null || true)
+            for label in nyxian henge; do
+              free=$(printf '%s' "$runners" | jq --arg l "$label" '[.runners[]? | select([.labels[].name | ascii_downcase] | index($l)) | select(.status == "online" and .busy == false)] | length' 2>/dev/null || echo 0)
+              if [ "${free:-0}" -gt 0 ] 2>/dev/null; then
+                choice="[\"self-hosted\",\"$label\"]"
+                echo "Your Mac's runner \"$label\" is free: it compiles the icon"
+                break
+              fi
+            done
+            [ "$choice" = '"macos-latest"' ] && echo "::notice::Your Mac is busy or off: GitHub's Mac compiles the icon"
+          else
+            echo "::warning::No RUNNER_STATUS_TOKEN: GitHub's Mac compiles the icon"
+          fi
+          echo "runs_on=$choice" >> "$GITHUB_OUTPUT"
+
   compile:
     name: Compile the asset catalog
-    runs-on: macos-latest
+    needs: pick
+    runs-on: ${{ fromJSON(needs.pick.outputs.runs_on) }}
     timeout-minutes: 20
     env:
       # the icon and the result go through the private repository (since Nyxian 2.7.4)
-      GH_TOKEN: ${{ secrets.SDK_REPO_TOKEN }}
+      TOKEN: ${{ secrets.SDK_REPO_TOKEN }}
       STORE: doctoralvarez/nyxian-sdk
+      TAG: asset-catalog
       REQUEST: ${{ github.event.inputs.request }}
       MINIMUM: ${{ github.event.inputs.minimum }}
     steps:
@@ -52,50 +90,68 @@ jobs:
             echo "::error::Bad minimum iOS version"; exit 1
           fi
 
-      - name: Download the icon
+      - name: Compile with actool (cached on your Mac)
         run: |
-          mkdir -p work/Assets.xcassets/AppIcon.appiconset out
-          gh release download asset-catalog -R "$STORE" -p "$REQUEST.png" -D work
-          mv "work/$REQUEST.png" work/Assets.xcassets/AppIcon.appiconset/AppIcon.png
-          sips -g pixelWidth -g pixelHeight work/Assets.xcassets/AppIcon.appiconset/AppIcon.png
-
-      - name: Write the asset catalog
-        run: |
-          cat > work/Assets.xcassets/Contents.json <<'JSON'
-          { "info" : { "author" : "xcode", "version" : 1 } }
-          JSON
-          cat > work/Assets.xcassets/AppIcon.appiconset/Contents.json <<'JSON'
-          {
-            "images" : [
-              { "filename" : "AppIcon.png", "idiom" : "universal", "platform" : "ios", "size" : "1024x1024" }
-            ],
-            "info" : { "author" : "xcode", "version" : 1 }
+          set -euo pipefail
+          api="https://api.github.com/repos/$STORE"
+          auth=(-H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json")
+          work="$RUNNER_TEMP/icon-$REQUEST"
+          rm -rf "$work"; mkdir -p "$work/Assets.xcassets/AppIcon.appiconset" "$work/out"
+          release=$(curl -fsS "${auth[@]}" "$api/releases/tags/$TAG" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+          send() {  # name file type
+            for old in $(curl -fsS "${auth[@]}" "$api/releases/$release/assets?per_page=100" | python3 -c "import json,sys; [print(a['id']) for a in json.load(sys.stdin) if a['name']=='$1']"); do
+              curl -fsS -X DELETE "${auth[@]}" "$api/releases/assets/$old" >/dev/null || true
+            done
+            curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: $3" --data-binary @"$2" \
+              "https://uploads.github.com/repos/$STORE/releases/$release/assets?name=$1" >/dev/null
           }
-          JSON
-
-      - name: Compile with actool
-        run: |
-          xcodebuild -version
-          xcrun actool work/Assets.xcassets \
-            --compile out \
-            --platform iphoneos \
-            --minimum-deployment-target "$MINIMUM" \
-            --app-icon AppIcon \
-            --target-device iphone --target-device ipad \
-            --output-partial-info-plist out/partial.plist \
-            --output-format human-readable-text --notices --warnings --errors
-          ls -la out
-          test -f out/Assets.car
-          plutil -p out/partial.plist
-          xcrun --sdk iphoneos --show-sdk-version > out/sdk-version.txt
-          xcodebuild -version | head -1 > out/xcode-version.txt
-
-      - name: Return the result
-        run: |
-          (cd out && zip -q -r "../$REQUEST.zip" .)
-          gh release upload asset-catalog -R "$STORE" "$REQUEST.zip" --clobber >/dev/null
-
-      - name: Remove the icon from the release
-        if: always()
-        run: |
-          gh release delete-asset asset-catalog "$REQUEST.png" -R "$STORE" -y || true
+          fail() { printf '%s\n' "$1" > "$work/error.txt"; send "$REQUEST-error.txt" "$work/error.txt" text/plain || true; echo "::error::$1"; exit 1; }
+          trap 'fail "actool on the Mac failed (see the iOS Asset Catalog run on GitHub)."' ERR
+          asset=$(curl -fsS "${auth[@]}" "$api/releases/$release/assets?per_page=100" | python3 -c "import json,sys; l=[a['id'] for a in json.load(sys.stdin) if a['name']=='$REQUEST.png']; print(l[0] if l else '')")
+          [ -n "$asset" ] || fail "The icon was not found on the asset-catalog release."
+          icon="$work/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+          curl -fsSL -H "Authorization: Bearer $TOKEN" -H "Accept: application/octet-stream" "$api/releases/assets/$asset" -o "$icon"
+          sips -g pixelWidth -g pixelHeight "$icon" | tail -2
+          if [ "${RUNNER_ENVIRONMENT:-}" = "self-hosted" ]; then machine="your Mac ($(scutil --get ComputerName 2>/dev/null || hostname), $RUNNER_NAME)"; else machine="GitHub's Mac ($RUNNER_NAME)"; fi
+          sha=$(shasum -a 256 "$icon" | cut -d' ' -f1)
+          cache="$HOME/Library/Caches/NyxianBuild/appicon"
+          kept="$cache/$sha-$MINIMUM.zip"
+          if [ "${RUNNER_ENVIRONMENT:-}" = "self-hosted" ] && [ -s "$kept" ]; then
+            echo "Same icon compiled before on this Mac: reused $kept"
+            cp "$kept" "$work/$REQUEST.zip"
+          else
+            # the newest Xcode, even when xcode-select points to the Command Line Tools (no actool there)
+            if ! xcrun --find actool >/dev/null 2>&1; then
+              newest=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1 || true)
+              [ -n "$newest" ] || fail "This Mac has no Xcode (actool comes only with Xcode)."
+              export DEVELOPER_DIR="$newest/Contents/Developer"
+            fi
+            xcodebuild -version | head -2
+            printf '{ "info" : { "author" : "xcode", "version" : 1 } }\n' > "$work/Assets.xcassets/Contents.json"
+            printf '{ "images" : [ { "filename" : "AppIcon.png", "idiom" : "universal", "platform" : "ios", "size" : "1024x1024" } ], "info" : { "author" : "xcode", "version" : 1 } }\n' \
+              > "$work/Assets.xcassets/AppIcon.appiconset/Contents.json"
+            xcrun actool "$work/Assets.xcassets" \
+              --compile "$work/out" \
+              --platform iphoneos \
+              --minimum-deployment-target "$MINIMUM" \
+              --app-icon AppIcon \
+              --target-device iphone --target-device ipad \
+              --output-partial-info-plist "$work/out/partial.plist" \
+              --output-format human-readable-text --notices --warnings --errors
+            test -f "$work/out/Assets.car" || fail "actool did not write Assets.car."
+            plutil -p "$work/out/partial.plist"
+            xcrun --sdk iphoneos --show-sdk-version > "$work/out/sdk-version.txt" || true
+            xcodebuild -version | head -1 > "$work/out/xcode-version.txt"
+            (cd "$work/out" && zip -q -r "../$REQUEST.zip" .)
+            if [ "${RUNNER_ENVIRONMENT:-}" = "self-hosted" ]; then
+              mkdir -p "$cache" && cp "$work/$REQUEST.zip" "$kept"
+              ls -t "$cache"/*.zip 2>/dev/null | tail -n +101 | xargs rm -f 2>/dev/null || true
+            fi
+          fi
+          printf '%s\n' "$machine" > "$work/machine.txt"
+          (cd "$work" && zip -q "$REQUEST.zip" machine.txt)
+          trap - ERR
+          send "$REQUEST.zip" "$work/$REQUEST.zip" application/zip
+          curl -fsS -X DELETE "${auth[@]}" "$api/releases/assets/$asset" >/dev/null || true
+          rm -rf "$work"
+          echo "Sent: $REQUEST.zip ($machine)"

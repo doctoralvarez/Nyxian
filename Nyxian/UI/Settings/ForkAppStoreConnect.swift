@@ -21,8 +21,13 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.16.0
+ Fork doctoralvarez/Nyxian — version 1.17.0
  Changelog:
+  - 1.17.0 (2026-12-27 17:23 America/Mazatlan): App icon (Set App Icon, App Store Connect › App Icon): compiled on your Mac
+    first (iOS Asset Catalog workflow 1.2.0 picks a free runner of your Mac, GitHub's Mac otherwise); an icon
+    already compiled is not sent again; the answer is looked for every 4 s (was 15 s); a failure on the Mac
+    (<request>-error.txt) stops the wait at once with its reason; the note says which Mac compiled it.
+    Needs proper testing.
   - 1.16.0 (2026-12-21 08:35 America/Mazatlan): Subir a Connect: the window now reaches its very bottom
     (scrolls again once the rows have their real heights). While the upload is
     still in Preflight, Refresh State shows what it is doing (it said
@@ -956,6 +961,12 @@ enum ForkASCIconCompiler {
             done("Assets.car was not compiled: add your GitHub token in Settings › Toolchain › iOS Builds, then App Store Connect › App Icon.")
             return
         }
+        /* 1.17.0: the same icon already compiled: nothing to send */
+        if ForkAssetCatalog.isCurrent(project.url as URL) {
+            lastMachine = "already compiled"
+            done(nil)
+            return
+        }
         let key = (project.url as URL).standardizedFileURL.path
         autoTasks[key]?.cancel()
         let name = project.projectConfig.displayName ?? (project.url as URL).lastPathComponent
@@ -972,6 +983,9 @@ enum ForkASCIconCompiler {
             if !Task.isCancelled { autoTasks[key] = nil }
         }
     }
+
+    /// 1.17.0: which Mac compiled the last icon ("your Mac (...)" / "GitHub's Mac (...)")
+    @MainActor static var lastMachine: String = ""
 
     static func isCompiling(_ project: NXProject) -> Bool {
         autoTasks[(project.url as URL).standardizedFileURL.path] != nil
@@ -1013,10 +1027,18 @@ enum ForkASCIconCompiler {
         var download: URL?
         var assetID: Int?
         while download == nil && Date() < deadline {
-            try await Task.sleep(nanoseconds: 15_000_000_000)
+            /* 1.17.0: every 4 s (your Mac answers in seconds; a reused icon at once) */
+            try await Task.sleep(nanoseconds: 4_000_000_000)
             progress("Waiting for actool on the Mac…")
             let (d, st) = try await github("https://api.github.com/repos/\(storage)/releases/\(release)/assets?per_page=100")
             guard st == 200, let assets = try? JSONSerialization.jsonObject(with: d) as? [[String: Any]] else { continue }
+            /* 1.17.0: the Mac could not compile it: its reason, at once */
+            if let e = assets.first(where: { ($0["name"] as? String) == "\(request)-error.txt" }), let eid = e["id"] as? Int {
+                let (ed, _) = try await github("https://api.github.com/repos/\(storage)/releases/assets/\(eid)", accept: "application/octet-stream")
+                _ = try? await github("https://api.github.com/repos/\(storage)/releases/assets/\(eid)", method: "DELETE")
+                let reason = String(decoding: ed, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+                throw ForkASCError.message(reason.isEmpty ? "actool failed on the Mac: see the iOS Asset Catalog run on GitHub." : reason)
+            }
             if let a = assets.first(where: { ($0["name"] as? String) == "\(request).zip" }), let id = a["id"] as? Int {
                 /* a private repository's asset comes through the API with the token */
                 download = URL(string: "https://api.github.com/repos/\(storage)/releases/assets/\(id)")
@@ -1038,6 +1060,13 @@ enum ForkASCIconCompiler {
         guard unzipArchiveAtPath(zipURL.path, out.path),
               fm.fileExists(atPath: out.appendingPathComponent("Assets.car").path) else {
             throw ForkASCError.message("The answer from the Mac has no Assets.car.")
+        }
+        /* 1.17.0: which Mac compiled it */
+        let machineURL = out.appendingPathComponent("machine.txt")
+        if let machine = try? String(contentsOf: machineURL, encoding: .utf8) {
+            let text = machine.trimmingCharacters(in: .whitespacesAndNewlines)
+            await MainActor.run { lastMachine = text }
+            try? fm.removeItem(at: machineURL)
         }
         let dest = ForkAssetCatalog.folder(projectURL)
         try? fm.removeItem(at: dest)
