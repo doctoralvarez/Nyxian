@@ -1,6 +1,9 @@
 /*
- Fork doctoralvarez/Nyxian — version 1.8.0
+ Fork doctoralvarez/Nyxian — version 1.8.1
  Changelog:
+  - 1.8.1 (2026-12-28 12:40 America/Mazatlan): a folder with an @main App (or app delegate) is the app,
+    even when its code mentions a Safari, share or widget API (Extensionizer writes the code of a Safari
+    handler for its exported projects: its zip said "No app was found").
   - 1.8.0 (2026-12-27 16:52 America/Mazatlan): Safari web extensions (com.apple.Safari.web-extension): a folder whose
     Info-extra.plist / Info.plist declares that point, or whose code uses SFExtensionMessageKey, is imported
     as an extension of the app (its NSExtension and Resources kept), not as shared code. Needs proper testing.
@@ -496,6 +499,11 @@ enum ForkAppZipImport {
         var text = ""
         for url in swift.prefix(200) {
             if let t = try? String(contentsOf: url, encoding: .utf8) { text += t + "\n" }
+        }
+        /* 1.8.1: an @main App (or app delegate) wins over words found in its code: an app that writes the code
+           of an extension in a string (an exporter) was taken for that extension ("No app was found") */
+        if text.range(of: #"@main\s+(?:public\s+|final\s+)*(?:struct|class)\s+\w+\s*:\s*(?:App\b|UIResponder\s*,\s*UIApplicationDelegate)"#, options: .regularExpression) != nil {
+            return .app
         }
         /* 1.4: ReplayKit's sample handler: a Broadcast Upload extension */
         if text.contains("import ReplayKit") && text.contains("RPBroadcastSampleHandler") {

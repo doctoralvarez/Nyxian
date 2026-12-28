@@ -13,6 +13,12 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+## 2.32.1 — 2026-12-28 12:40 (America/Mazatlan)
+
+- Zip import: a folder with an @main App is the app even when its code
+  mentions Safari / share / widget APIs (Extensionizer's zip said "No app
+  was found").
+
 ## 2.32.0 — 2026-12-27 19:40 (America/Mazatlan)
 
 - Assets.car (any compiled asset catalog) opens like a picture: tap it in the
