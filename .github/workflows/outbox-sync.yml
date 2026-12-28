@@ -1,0 +1,93 @@
+# Fork doctoralvarez/Nyxian — version 1.0.0
+# Changelog:
+#  - 1.0.0 (2026-12-28 13:10 America/Mazatlan): what your Mac built while it had no internet goes up as soon as it
+#    is back online. Every 15 minutes (or "Run workflow") a runner of your Mac looks at its outbox
+#    (~/Library/Caches/NyxianBuild/outbox, filled by tools/fork/ci/offline_build.sh) and, for each finished build
+#    nobody uploaded: the IPA (and the IPA with your certificate) to the private backup's release "ipa", the
+#    other files it made to release "outbox", and a report estado-<id>.json + log-<id>.txt.gz to release
+#    "estados" (OK or error, times, files, end of the log). No checkout: the runner's folder may hold a build
+#    that is still compiling. Needs proper testing.
+name: Outbox sync (your Mac)
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: outbox-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Upload what your Mac built offline
+    runs-on: [self-hosted, macOS]
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ secrets.SDK_REPO_TOKEN }}
+      BACKUP_REPO: ${{ vars.BACKUP_REPO || 'doctoralvarez/nyxian-sdk' }}
+      P12_PASSWORD: ${{ secrets.NYXIAN_P12_PASSWORD }}
+      REPO_TOKEN: ${{ github.token }}
+    steps:
+      - name: Look at the outbox and upload
+        run: |
+          box="$HOME/Library/Caches/NyxianBuild/outbox"
+          mkdir -p "$box"
+          pending=""
+          for d in "$box"/*/; do
+            [ -d "$d" ] || continue
+            [ -f "$d/exit_code" ] && [ ! -f "$d/sent" ] && pending="$pending $d"
+          done
+          # sent outboxes older than 7 days go away
+          for d in "$box"/*/; do
+            [ -f "$d/sent" ] && [ -n "$(find "$d/sent" -mtime +7 2>/dev/null)" ] && { echo "removing old $(basename "$d")"; rm -rf "$d"; }
+          done
+          if [ -z "$pending" ]; then echo "Nothing to upload"; bash -c 'for d in "$1"/*/; do [ -f "$d/pid" ] && echo "still compiling: $(basename "$d")"; done; true' _ "$box"; exit 0; fi
+          [ -n "$GH_TOKEN" ] || { echo "::error::no SDK_REPO_TOKEN"; exit 1; }
+          tools="$RUNNER_TEMP/tools"; mkdir -p "$tools"
+          for f in tools/fork/backup_asset.sh tools/fork/ci/cert_ipa.sh; do
+            GH_TOKEN="$REPO_TOKEN" gh api "repos/$GITHUB_REPOSITORY/contents/$f?ref=$GITHUB_SHA" -H "Accept: application/vnd.github.raw" > "$tools/$(basename "$f")"
+          done
+          chmod +x "$tools"/*.sh
+          export BACKUP_ASSET="$tools/backup_asset.sh"
+          for d in $pending; do
+            id=$(basename "$d")
+            code=$(cat "$d/exit_code")
+            echo "== $id (exit $code)"
+            subidos=""
+            for f in "$d"/archivos/*; do
+              [ -f "$f" ] || continue
+              name=$(basename "$f")
+              case "$name" in
+                *.ipa)
+                  "$tools/backup_asset.sh" save ipa "$name" "$f" && subidos="$subidos $name"
+                  case "$name" in
+                    Nyxian-*-cert.ipa) ;;
+                    Nyxian-*.ipa) "$tools/cert_ipa.sh" "$f" "${name%.ipa}-cert.ipa" && subidos="$subidos ${name%.ipa}-cert.ipa" ;;
+                  esac ;;
+                *) "$tools/backup_asset.sh" save outbox "$name" "$f" && subidos="$subidos $name" ;;
+              esac
+            done
+            gzip -c "$d/build.log" > "$RUNNER_TEMP/log-$id.txt.gz" 2>/dev/null || true
+            python3 - "$d" "$code" "$subidos" > "$RUNNER_TEMP/estado-$id.json" <<'PY'
+          import json, os, sys
+          d, code, subidos = sys.argv[1], sys.argv[2], sys.argv[3].split()
+          meta = {}
+          try: meta = json.load(open(os.path.join(d, 'meta.json')))
+          except Exception: pass
+          def leer(n):
+              try: return open(os.path.join(d, n)).read().strip()
+              except Exception: return ''
+          try: cola = open(os.path.join(d, 'build.log'), errors='replace').read().splitlines()[-80:]
+          except Exception: cola = []
+          errores = [l for l in cola if 'error:' in l or 'Error' in l][-15:]
+          meta.update({'exit_code': int(code) if code.lstrip('-').isdigit() else code, 'ok': code == '0',
+                       'finished': leer('finished'), 'archivos': subidos, 'errores': errores, 'log_final': cola})
+          print(json.dumps(meta, indent=1))
+          PY
+            "$tools/backup_asset.sh" save estados "estado-$id.json" "$RUNNER_TEMP/estado-$id.json" || true
+            [ -s "$RUNNER_TEMP/log-$id.txt.gz" ] && "$tools/backup_asset.sh" save estados "log-$id.txt.gz" "$RUNNER_TEMP/log-$id.txt.gz" || true
+            date -u +%Y-%m-%dT%H:%M:%SZ > "$d/sent"
+            rm -rf "$d/tmp"
+            if [ "$code" = "0" ]; then echo "::notice::$id built OK offline:$subidos"; else echo "::warning::$id failed offline (exit $code); report estado-$id.json"; fi
+          done

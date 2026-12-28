@@ -13,6 +13,16 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+## CI — 2026-12-28 13:10 (America/Mazatlan)
+
+- Builds on your Mac survive losing the internet: the build runs detached
+  (tools/fork/ci/offline_build.sh + nyxian_build.sh), finishes, keeps ccache
+  and Xcode's cache, and leaves IPA, log and result in
+  ~/Library/Caches/NyxianBuild/outbox. outbox-sync.yml (every 15 min on your
+  Mac) uploads them and a report estado-<id>.json to the private backup as
+  soon as the Mac is back online. A new job waits for a build still
+  compiling in the same folder.
+
 ## 2.32.1 — 2026-12-28 12:40 (America/Mazatlan)
 
 - Zip import: a folder with an @main App is the app even when its code
