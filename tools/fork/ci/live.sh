@@ -1,6 +1,8 @@
 #!/bin/bash
-# Fork doctoralvarez/Nyxian — version 1.0.0
+# Fork doctoralvarez/Nyxian — version 1.1.0
 # Changelog:
+#  - 1.1.0 (2026-12-28 13:35 America/Mazatlan): it stops when no job runs on the runner any more (or after 24 h):
+#    a copy from a finished build kept publishing for a day. Needs proper testing.
 #  - 1.0.0 (2026-12-26 20:30 America/Mazatlan): live progress of a job on your Mac's runners. Started in the
 #    background right after checkout; every minute it reads the runner's own live log (_diag/pages
 #    of the runner that runs this job), and publishes live-<workflow>.txt on nyxian-sdk's "live"
@@ -39,6 +41,9 @@ total=0
 while true; do
   sleep 60
   now=$(date +%s); el=$(( now - start ))
+  # 1.1.0: it ends with its job (it kept writing for a day after the build: "elapsed 17h58m")
+  pgrep -f "Runner.Worker" >/dev/null 2>&1 || exit 0
+  [ "$el" -gt 86400 ] && exit 0
   step="?"; last=""; lines_step=0
   if [ -n "$rdir" ] && [ -d "$rdir/_diag/pages" ]; then
     # pages of this job: written since it started; the newest is the step that runs now
