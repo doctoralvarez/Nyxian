@@ -1,0 +1,72 @@
+# 1.0.0 (2026-12-28 16:10 America/Mazatlan): builds the doctoralvarez/SideStore fork on your own Mac
+# (runner self-hosted + nyxian, which is registered here), with the SideSign patches kept in that fork
+# (patches/SideSign-*.patch, e.g. the Apple sign-in -20970 fix). Xcode's DerivedData stays on the Mac between
+# builds, so the next build reuses what was already compiled. The IPA goes to nyxian-sdk, release "ipa".
+name: SideStore (your Mac)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "SideStore fork branch or commit"
+        default: "develop"
+        required: true
+
+jobs:
+  build:
+    runs-on: [self-hosted, nyxian]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: doctoralvarez/SideStore
+          ref: ${{ inputs.ref }}
+          submodules: recursive
+          fetch-depth: 1
+          clean: true
+
+      - name: SideSign patches (fork)
+        run: |
+          for p in patches/SideSign-*.patch; do
+            [ -f "$p" ] || continue
+            echo "applying $p"
+            git -C Dependencies/SideSign apply --whitespace=nowarn "$PWD/$p"
+          done
+          git -C Dependencies/SideSign diff --stat
+
+      - name: Tools and Xcode
+        run: |
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          for t in ldid xcbeautify; do command -v $t >/dev/null || brew install $t; done
+          NEWEST=$(ls -d /Applications/Xcode_27*.app /Applications/Xcode-27*.app /Applications/Xcode.app 2>/dev/null | grep -v -i beta | sort -V | tail -1 || true)
+          if [ -n "$NEWEST" ]; then sudo -n xcode-select -s "$NEWEST" || true; fi
+          xcodebuild -version
+          echo "/opt/homebrew/bin" >> $GITHUB_PATH
+
+      - name: Version
+        run: |
+          MARKETING_VERSION=$(python3 scripts/ci/workflow.py get-marketing-version)
+          SHORT_COMMIT=$(git rev-parse --short HEAD)
+          NORMALIZED_VERSION="${MARKETING_VERSION}-batch.mac${{ github.run_number }}+${SHORT_COMMIT}"
+          python3 scripts/ci/workflow.py set-marketing-version "$NORMALIZED_VERSION"
+          echo "MARKETING_VERSION=$NORMALIZED_VERSION" | tee -a $GITHUB_ENV
+          echo "SHORT_COMMIT=$SHORT_COMMIT" >> $GITHUB_ENV
+
+      - name: Build
+        run: |
+          caffeinate -dims -w $$ &
+          python3 scripts/ci/workflow.py build
+          mv SideStore.ipa "SideStore-${SHORT_COMMIT}-mac.ipa"
+
+      - name: Upload IPA to nyxian-sdk (release ipa)
+        env:
+          GH_TOKEN: ${{ secrets.SDK_REPO_TOKEN }}
+        run: |
+          gh release upload ipa "SideStore-${SHORT_COMMIT}-mac.ipa" -R doctoralvarez/nyxian-sdk --clobber
+          echo "https://github.com/doctoralvarez/nyxian-sdk/releases/download/ipa/SideStore-${SHORT_COMMIT}-mac.ipa"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sidestore-logs-${{ github.run_number }}
+          path: build/logs
