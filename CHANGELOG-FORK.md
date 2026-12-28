@@ -13,6 +13,13 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+## 2.33.0 — 2026-12-28 15:30 (America/Mazatlan)
+
+- Project menu › "Check On-Device Icon Compiler": lists the classes and
+  methods of the iPad's CoreUI that write Assets.car (the ones actool uses on
+  the Mac) and saves CoreUI-check.txt to share. First step to compile app
+  icons on the iPad without the Mac.
+
 ## CI — 2026-12-28 13:10 (America/Mazatlan)
 
 - Builds on your Mac survive losing the internet: the build runs detached

@@ -21,8 +21,11 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.67.0
+ Fork doctoralvarez/Nyxian — version 1.68.0
  Changelog:
+  - 1.68.0 (2026-12-28 15:30 America/Mazatlan): project menu › "Check On-Device Icon Compiler": lists the CoreUI
+    classes and methods that write Assets.car on this iPad (ForkCoreUIProbe), first step to compile icons
+    without the Mac.
   - 1.67.0 (2026-12-27 19:40 America/Mazatlan): a project whose only icon is a compiled Assets.car (an imported
     app, Config/AssetCatalog) shows that icon in the project list (ForkAssetCatalogViewer). Needs proper testing.
   - 1.66.1 (2026-12-27 17:23 America/Mazatlan): Set App Icon says the icon is compiled on your Mac first, and the note when
@@ -1281,7 +1284,12 @@ import Network
                 ForkFilesApp.open(project.url, from: self)
             }
             
-            return UIMenu(children: [exportIPA, uploadConnect, export, exportSwiftPM, updateSwiftPM, setIcon, rename, showInFiles, item])
+            /* fork 1.68.0: step 1 of compiling Assets.car on the iPad (CoreUI's own writer) */
+            let coreUICheck: UIAction = UIAction(title: "Check On-Device Icon Compiler", image: UIImage(systemName: "stethoscope")) { _ in
+                ForkCoreUIProbe.presentar(from: self)
+            }
+            let iconMenu = UIMenu(title: "", options: .displayInline, children: [setIcon, coreUICheck])
+            return UIMenu(children: [exportIPA, uploadConnect, export, exportSwiftPM, updateSwiftPM, iconMenu, rename, showInFiles, item])
         }
     }
     
