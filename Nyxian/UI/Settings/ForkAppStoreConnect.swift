@@ -21,8 +21,11 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.17.0
+ Fork doctoralvarez/Nyxian — version 1.17.1
  Changelog:
+  - 1.17.1 (2026-12-27 18:24 America/Mazatlan): the asset-catalog release is made on the storage repository's
+    default branch (target_commitish named a branch of the Nyxian repository that nyxian-sdk does not have:
+    GitHub 422 Validation Failed).
   - 1.17.0 (2026-12-27 17:23 America/Mazatlan): App icon (Set App Icon, App Store Connect › App Icon): compiled on your Mac
     first (iOS Asset Catalog workflow 1.2.0 picks a free runner of your Mac, GitHub's Mac otherwise); an icon
     already compiled is not sent again; the answer is looked for every 4 s (was 15 s); a failure on the Mac
@@ -943,7 +946,6 @@ enum ForkASCIconCompiler {
         if status == 200, let id = json(data)["id"] as? Int { return id }
         let body = try JSONSerialization.data(withJSONObject: [
             "tag_name": releaseTag, "name": "Asset catalogs", "prerelease": true,
-            "target_commitish": ForkWheelBuilder.branch,
             "body": "Temporary files of Settings › App Store Connect › App Icon: an icon goes up as <request>.png, comes back compiled by actool as <request>.zip, and both are removed."
         ])
         let (created, createdStatus) = try await github(api, method: "POST", body: body)

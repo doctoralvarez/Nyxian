@@ -13,6 +13,14 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+## 2.31.4 — 2026-12-27 18:24 (America/Mazatlan)
+
+- Set App Icon: the asset-catalog release is created on nyxian-sdk's default
+  branch (it named a branch nyxian-sdk does not have: GitHub 422).
+- Export: an embedded extension without NXExtensionPoint in its Project.plist
+  gets it before building, so it links with `-e _NSExtensionMain` (a Safari
+  extension failed with "undefined symbol: main").
+
 ## 2.31.3 — 2026-12-27 17:24 (America/Mazatlan)
 - App icon: Set App Icon sends the icon to actool on your Mac first (iOS Asset Catalog workflow 1.2.0: a free
   runner "nyxian" or "henge", GitHub's Mac only if both are busy or the Mac is off). Your Mac keeps each result

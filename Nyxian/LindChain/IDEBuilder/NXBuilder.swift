@@ -21,8 +21,11 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.28.0
+ Fork doctoralvarez/Nyxian — version 1.28.1
  Changelog:
+  - 1.28.1 (2026-12-27 18:24 America/Mazatlan): an embedded extension whose Project.plist lost (or never had)
+    NXExtensionPoint gets it before it is built (declared, detected from its code, or widget), so it links
+    with -e _NSExtensionMain; before, a Safari extension linked as an app ("undefined symbol: main").
   - 1.28.0 (2026-12-27 16:53 America/Mazatlan): Safari web extensions (com.apple.Safari.web-extension) are known: from
     the code (SFExtensionMessageKey) when Info-extra.plist says nothing, with the principal class of the
     class that adopts NSExtensionRequestHandling (or SafariWebExtensionHandler). Needs proper testing.
@@ -919,6 +922,15 @@ enum ForkEmbeddedExtensions {
         write(extPlist, ext)
     }
 
+    /// fork 1.28.1: an embedded extension always carries its point (it decides the entry point it links with)
+    static func ensurePoint(_ ext: NXProject) {
+        let wanted = declaredPoint(ext) ?? detectedPoint(ext) ?? extensionPoint(of: ext) ?? widgetPoint
+        guard extensionPoint(of: ext) != wanted else { return }
+        var extPlist = plist(ext)
+        extPlist[pointKey] = wanted
+        write(extPlist, ext)
+    }
+
     /// fork 1.22: the point an extension declares in its Info-extra.plist
     /// (NSExtension > NSExtensionPointIdentifier, e.g. com.apple.share-services)
     static func declaredPoint(_ ext: NXProject) -> String? {
@@ -1110,6 +1122,8 @@ extension NXBuilder {
         for ext in extensions {
             let name = ext.projectConfig.displayName ?? ForkEmbeddedExtensions.suffix(of: ext)
             if self.forkCancelled { throw CancellationError() }
+            /* fork 1.28.1: without NXExtensionPoint it would link as an app (no -e _NSExtensionMain) */
+            ForkEmbeddedExtensions.ensurePoint(ext)
             guard let builder = NXBuilder(project: ext) else {
                 throw NSError(domain: "com.cr4zy.nyxian.builder.export", code: 1, userInfo: [NSLocalizedDescriptionKey: "The extension \"\(name)\" could not be prepared for building"])
             }
