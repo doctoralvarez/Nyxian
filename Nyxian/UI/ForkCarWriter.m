@@ -8,6 +8,8 @@
 #import <objc/message.h>
 
 typedef struct { uint16_t identifier; uint16_t value; } ForkKeyToken;
+/* CSIGenerator addMetrics: {edge top-left, edge bottom-right, image size}, as actool writes for an icon */
+struct ForkMetrics { CGSize topLeft; CGSize bottomRight; CGSize imageSize; };
 
 @interface NSObject (ForkCoreUIPrivate)
 // CUICommonAssetStorage / CUIMutableCommonAssetStorage
@@ -53,6 +55,8 @@ typedef struct { uint16_t identifier; uint16_t value; } ForkKeyToken;
 // CSIBitmapWrapper
 - (id)initWithPixelWidth:(unsigned int)w pixelHeight:(unsigned int)h;
 - (CGContextRef)bitmapContext;
+- (void)setSourceAlphaInfo:(unsigned int)info;
+- (void)addMetrics:(struct ForkMetrics)metrics;
 // CSIGenerator
 - (id)initWithCanvasSize:(CGSize)size sliceCount:(unsigned int)count layout:(short)layout;
 - (void)addBitmap:(id)bitmap;
@@ -217,12 +221,17 @@ static const uint32_t kForkARGB = 0x41524742; /* 'ARGB' */
     CGContextRef ctx = wrapper ? [wrapper bitmapContext] : NULL;
     if (!ctx) { [log addObject:[NSString stringWithFormat:@"no bitmap for %@", name]]; return nil; }
     CGContextSetInterpolationQuality(ctx, kCGInterpolationHigh);
-    CGContextClearRect(ctx, CGRectMake(0, 0, h.width, h.height));
+    // An app icon has no transparency (the App Store refuses one with alpha): drawn on white, marked opaque
+    CGContextSetRGBFillColor(ctx, 1, 1, 1, 1);
+    CGContextFillRect(ctx, CGRectMake(0, 0, h.width, h.height));
     CGContextDrawImage(ctx, CGRectMake(0, 0, h.width, h.height), icon);
+    if ([wrapper respondsToSelector:@selector(setSourceAlphaInfo:)]) [wrapper setSourceAlphaInfo:kCGImageAlphaNoneSkipFirst];
     id gen = [[self make:@"CSIGenerator"] initWithCanvasSize:CGSizeMake(h.width, h.height) sliceCount:1 layout:(short)h.layout];
     if (!gen) { [log addObject:@"CSIGenerator missing"]; return nil; }
     [gen addBitmap:wrapper];
     [gen addSliceRect:CGRectMake(0, 0, h.width, h.height)];
+    struct ForkMetrics m = { CGSizeZero, CGSizeZero, CGSizeMake(h.width, h.height) };
+    [gen addMetrics:m];
     [gen setName:name];
     [gen setScaleFactor:MAX(1u, h.scale / 100u)];
     [gen setExifOrientation:1];
@@ -340,8 +349,9 @@ static const uint32_t kForkARGB = 0x41524742; /* 'ARGB' */
             if (![named respondsToSelector:@selector(image)]) { [l addObject:[NSString stringWithFormat:@"%@: %@", name, NSStringFromClass([named class])]]; continue; }
             CGImageRef img = [named image];
             double sc = ((double (*)(id, SEL))objc_msgSend)(named, NSSelectorFromString(@"scale"));
-            [l addObject:[NSString stringWithFormat:@"%@ @%.0fx -> %zux%zu", name, sc,
-                          img ? CGImageGetWidth(img) : 0, img ? CGImageGetHeight(img) : 0]];
+            [l addObject:[NSString stringWithFormat:@"%@ @%.0fx -> %zux%zu alpha %d %@", name, sc,
+                          img ? CGImageGetWidth(img) : 0, img ? CGImageGetHeight(img) : 0,
+                          img ? (int)CGImageGetAlphaInfo(img) : -1, img ? [self colorsOf:img] : @""]];
         }
         double sizes[] = { 60, 76, 1024 };
         for (int i = 0; i < 3; i++) {
