@@ -36,6 +36,21 @@ typedef struct { uint16_t identifier; uint16_t value; } ForkKeyToken;
 - (BOOL)setAsset:(NSData *)asset forKey:(NSData *)key;
 - (BOOL)writeToDiskAndCompact:(BOOL)compact;
 - (BOOL)writeToDisk;
+- (const ForkKeyToken *)renditionKeyForName:(const char *)name hotSpot:(CGPoint *)hotSpot;
+- (void)setRenditionKey:(const ForkKeyToken *)key hotSpot:(CGPoint)hotSpot forName:(const char *)name;
+- (void)setKeyFormatData:(NSData *)data;
+- (void)setStorageVersion:(unsigned int)v;
+- (void)setSchemaVersion:(unsigned int)v;
+- (void)setKeySemantics:(int)v;
+- (void)setColorSpaceID:(unsigned int)v;
+- (void)setDeploymentPlatform:(NSString *)p;
+- (NSString *)deploymentPlatformString;
+- (void)setAuthoringTool:(NSString *)t;
+- (void)setVersionString:(const char *)v;
+- (void)setRenditionCount:(unsigned int)n;
+- (void)setDistilledInCoreUIVersion:(unsigned int)v;
+- (void)setAppearanceIdentifier:(unsigned short)ident forName:(NSString *)name;
+- (NSDictionary *)appearances;
 // CSIBitmapWrapper
 - (id)initWithPixelWidth:(unsigned int)w pixelHeight:(unsigned int)h;
 - (CGContextRef)bitmapContext;
@@ -45,7 +60,7 @@ typedef struct { uint16_t identifier; uint16_t value; } ForkKeyToken;
 - (void)addSliceRect:(CGRect)rect;
 - (void)setScaleFactor:(unsigned int)scale;
 - (void)setExifOrientation:(int)o;
-- (void)setColorSpaceID:(short)c;
+- (void)setColorSpaceID:(short)c; /* CSIGenerator */
 - (void)setOpacity:(double)o;
 - (void)setBlendMode:(int)b;
 - (void)setTemplateRenderingMode:(long long)m;
@@ -222,22 +237,71 @@ static const uint32_t kForkARGB = 0x41524742; /* 'ARGB' */
     return csi;
 }
 
+/// Opens the copy for writing; CUIMutableCommonAssetStorage's initWithPath: alone starts an empty catalog
++ (nullable id)openForWriting:(NSString *)path expecting:(NSUInteger)count log:(NSMutableArray<NSString *> *)log {
+    id store = nil;
+    @try { store = [[self make:@"CUIMutableCommonAssetStorage"] initWithPath:path forWriting:YES]; } @catch (id e) { store = nil; }
+    NSUInteger n = store ? [[store allAssetKeys] count] : 0;
+    [log addObject:[NSString stringWithFormat:@"open for writing: %@ (%lu of %lu renditions)", store ? @"yes" : @"no", (unsigned long)n, (unsigned long)count]];
+    return (store && n == count) ? store : nil;
+}
+
+/// A new catalog with everything the template has (header, key format, names, appearances, renditions)
++ (nullable id)rebuild:(id)template at:(NSString *)path log:(NSMutableArray<NSString *> *)log {
+    [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
+    id store = [[self make:@"CUIMutableCommonAssetStorage"] initWithPath:path];
+    if (!store) return nil;
+    [store setKeyFormatData:[template keyFormatData]];
+    [store setStorageVersion:[template storageVersion]];
+    [store setSchemaVersion:[template schemaVersion]];
+    [store setKeySemantics:[template keySemantics]];
+    [store setColorSpaceID:(unsigned int)[template colorSpaceID]];
+    @try { [store setDeploymentPlatform:[template deploymentPlatformString]]; } @catch (id e) {}
+    @try { [store setDeploymentPlatformVersion:[template deploymentPlatformVersion]]; } @catch (id e) {}
+    @try { [store setAuthoringTool:[template authoringTool]]; } @catch (id e) {}
+    @try { const char *v = [template versionString]; if (v) [store setVersionString:v]; } @catch (id e) {}
+    @try { [store setDistilledInCoreUIVersion:[template distilledInCoreUIVersion]]; } @catch (id e) {}
+    @try {
+        NSDictionary *appearances = [template appearances];
+        for (NSString *name in appearances) [store setAppearanceIdentifier:[appearances[name] unsignedShortValue] forName:name];
+    } @catch (id e) {}
+    for (NSString *name in [template allRenditionNames]) {
+        CGPoint hot = CGPointZero;
+        const ForkKeyToken *k = [template renditionKeyForName:name.UTF8String hotSpot:&hot];
+        if (k) [store setRenditionKey:k hotSpot:hot forName:name.UTF8String];
+    }
+    NSArray *attrs = [self attributesOf:template];
+    NSUInteger n = 0;
+    for (id keyObject in [template allAssetKeys]) {
+        NSData *key = [self keyData:keyObject attributes:attrs];
+        NSData *csi = [template assetForKey:key];
+        if (csi && [store setAsset:csi forKey:key]) n++;
+    }
+    [store setRenditionCount:(unsigned int)n];
+    [log addObject:[NSString stringWithFormat:@"rebuilt from the template: %lu renditions, names %@", (unsigned long)n,
+                    [[template allRenditionNames] componentsJoinedByString:@","]]];
+    return store;
+}
+
 + (nullable NSString *)writeIcon:(CGImageRef)icon templatePath:(NSString *)templatePath toPath:(NSString *)outPath
                              log:(NSMutableArray<NSString *> *)log {
     if (![self loadCoreUI]) return @"CoreUI could not be loaded.";
     NSFileManager *fm = [NSFileManager defaultManager];
-    [fm removeItemAtPath:outPath error:nil];
-    NSError *err = nil;
-    if (![fm copyItemAtPath:templatePath toPath:outPath error:&err]) return [NSString stringWithFormat:@"copy: %@", err.localizedDescription];
     @try {
-        id store = [[self make:@"CUIMutableCommonAssetStorage"] initWithPath:outPath];
-        if (!store) return @"CUIMutableCommonAssetStorage could not open the copy.";
-        NSArray *keys = [[store allAssetKeys] copy];
-        NSArray *attrs = [self attributesOf:store];
+        id template = [[self make:@"CUICommonAssetStorage"] initWithPath:templatePath];
+        if (!template) return @"The template Assets.car could not be read.";
+        NSArray *attrs = [self attributesOf:template];
+        NSArray *templateKeys = [template allAssetKeys];
+        [fm removeItemAtPath:outPath error:nil];
+        NSError *err = nil;
+        if (![fm copyItemAtPath:templatePath toPath:outPath error:&err]) return [NSString stringWithFormat:@"copy: %@", err.localizedDescription];
+        id store = [self openForWriting:outPath expecting:templateKeys.count log:log];
+        if (!store) store = [self rebuild:template at:outPath log:log];
+        if (!store) return @"CUIMutableCommonAssetStorage could not make the catalog.";
         NSUInteger replaced = 0;
-        for (id keyObject in keys) {
+        for (id keyObject in templateKeys) {
             NSData *key = [self keyData:keyObject attributes:attrs];
-            NSData *old = [store assetForKey:key];
+            NSData *old = [template assetForKey:key];
             NSData *fresh = [self csiFor:icon like:old log:log];
             if (!fresh) continue;
             if (![store setAsset:fresh forKey:key]) return @"setAsset:forKey: refused a rendition.";
@@ -246,7 +310,7 @@ static const uint32_t kForkARGB = 0x41524742; /* 'ARGB' */
         if (replaced == 0) return @"The template has no picture to replace.";
         if (![store writeToDiskAndCompact:YES]) return @"writeToDiskAndCompact: failed.";
         [log addObject:[NSString stringWithFormat:@"wrote %@: %lu of %lu renditions drawn again", outPath.lastPathComponent,
-                        (unsigned long)replaced, (unsigned long)keys.count]];
+                        (unsigned long)replaced, (unsigned long)templateKeys.count]];
     } @catch (NSException *e) {
         return [NSString stringWithFormat:@"%@: %@", e.name, e.reason];
     }
