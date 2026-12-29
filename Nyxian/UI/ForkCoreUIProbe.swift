@@ -21,8 +21,14 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.0.0
+ Fork doctoralvarez/Nyxian — version 1.1.0
  Changelog:
+  - 1.1.0 (2026-12-28 18:10 America/Mazatlan): it crashed on the iPhone. The list of other CoreUI classes walked
+    objc_copyClassList, whose Swift array retains every class in the process, and a few runtime classes can't be
+    retained (crash). It now reads only CoreUI's own class names as C strings (objc_copyImageNames +
+    objc_copyClassNamesForImage), never touches class objects it didn't ask for, reads UIDevice on the main
+    thread, doesn't dlopen CoreThemeDefinition (macOS only), and the report is written step by step, so a
+    later crash still leaves what was found in CoreUI-check.txt.
   - 1.0.0 (2026-12-28 15:30 America/Mazatlan): step 1 of compiling Assets.car on the device (no Mac, no actool).
     actool writes asset catalogs with private classes of CoreUI (CSIGenerator, CSIBitmapWrapper,
     CUIMutableCommonAssetStorage...). This looks for them in the iPad's own CoreUI and lists every method with its
@@ -46,8 +52,7 @@ enum ForkCoreUIProbe {
     ]
 
     static let marcos: [String] = [
-        "/System/Library/PrivateFrameworks/CoreUI.framework/CoreUI",
-        "/System/Library/PrivateFrameworks/CoreThemeDefinition.framework/CoreThemeDefinition"
+        "/System/Library/PrivateFrameworks/CoreUI.framework/CoreUI"
     ]
 
     private static func metodos(_ cls: AnyClass, clase: Bool) -> [String] {
@@ -79,12 +84,33 @@ enum ForkCoreUIProbe {
         return salida
     }
 
-    /// The whole report (text)
-    static func reporte() -> String {
+    /// Class names of every loaded image whose path contains "CoreUI", read as C strings (no class objects)
+    private static func nombresCoreUI() -> [String] {
+        var salida: [String] = []
+        var nImgs: UInt32 = 0
+        // assigned to an optional so it compiles whether the SDK marks it optional or not
+        let imgsOpt: UnsafeMutablePointer<UnsafePointer<CChar>>? = objc_copyImageNames(&nImgs)
+        guard let imgs = imgsOpt else { return [] }
+        defer { free(UnsafeMutableRawPointer(imgs)) }
+        for i in 0..<Int(nImgs) {
+            let ruta = String(cString: imgs[i])
+            guard ruta.contains("CoreUI") else { continue }
+            var n: UInt32 = 0
+            let nombresOpt: UnsafeMutablePointer<UnsafePointer<CChar>>? = objc_copyClassNamesForImage(imgs[i], &n)
+            guard let nombres = nombresOpt else { continue }
+            for j in 0..<Int(n) {
+                salida.append(String(cString: nombres[j]))
+            }
+            free(UnsafeMutableRawPointer(nombres))
+        }
+        return salida
+    }
+
+    /// The whole report (text); guardar is called after each part so a crash keeps what was found
+    static func reporte(dispositivo: String, guardar: (String) -> Void) -> String {
         var l: [String] = []
-        let device = UIDevice.current
         l.append("CoreUI check — Nyxian fork, \(Date())")
-        l.append("\(device.model) · \(device.systemName) \(device.systemVersion)")
+        l.append(dispositivo)
         for m in marcos {
             let h = dlopen(m, RTLD_NOW)
             l.append((h != nil ? "loaded  " : "MISSING ") + m)
@@ -92,6 +118,7 @@ enum ForkCoreUIProbe {
         var resumen: [String] = []
         var detalle: [String] = []
         for nombre in clases {
+            guardar((l + ["", "Working on: " + nombre] + resumen).joined(separator: "\n"))
             guard let cls = NSClassFromString(nombre) else {
                 resumen.append("  no   " + nombre)
                 continue
@@ -109,36 +136,38 @@ enum ForkCoreUIProbe {
         l.append("")
         l.append("Classes:")
         l.append(contentsOf: resumen)
+        guardar(l.joined(separator: "\n"))
         // other CoreUI classes whose names say they write (Mutable, Generator, Writer)
         var otras: [String] = []
-        var cuenta: UInt32 = 0
-        if let todas = objc_copyClassList(&cuenta) {
-            for i in 0..<Int(cuenta) {
-                let nombre = NSStringFromClass(todas[i])
-                if (nombre.hasPrefix("CUI") || nombre.hasPrefix("CSI") || nombre.hasPrefix("CTD") || nombre.hasPrefix("TD")),
-                   nombre.contains("Mutable") || nombre.contains("Generator") || nombre.contains("Writer") || nombre.contains("Wrapper") || nombre.contains("Storage") {
-                    otras.append(nombre)
-                }
+        let todasCoreUI = nombresCoreUI()
+        for nombre in todasCoreUI {
+            if nombre.contains("Mutable") || nombre.contains("Generator") || nombre.contains("Writer") || nombre.contains("Wrapper") || nombre.contains("Storage") {
+                otras.append(nombre)
             }
-            free(UnsafeMutableRawPointer(todas))
         }
         l.append("")
+        l.append("CoreUI classes in total: " + String(todasCoreUI.count))
         l.append("Other CoreUI writing-related classes: " + (otras.isEmpty ? "none" : otras.sorted().joined(separator: ", ")))
         l.append("")
         l.append("Methods:")
         l.append(contentsOf: detalle)
-        return l.joined(separator: "\n")
+        let texto = l.joined(separator: "\n")
+        guardar(texto)
+        return texto
     }
 
     /// Writes the report and offers Share / Copy
     static func presentar(from presenter: UIViewController) {
         let alerta = UIAlertController(title: "CoreUI check", message: "Looking for the classes that write Assets.car…", preferredStyle: .alert)
         presenter.present(alerta, animated: true)
+        let device = UIDevice.current
+        let dispositivo = device.model + " · " + device.systemName + " " + device.systemVersion
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
+        let archivo = docs.appendingPathComponent("CoreUI-check.txt")
         DispatchQueue.global(qos: .userInitiated).async {
-            let texto = reporte()
-            let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
-            let archivo = docs.appendingPathComponent("CoreUI-check.txt")
-            try? texto.write(to: archivo, atomically: true, encoding: .utf8)
+            let texto = reporte(dispositivo: dispositivo) { parcial in
+                try? parcial.write(to: archivo, atomically: true, encoding: .utf8)
+            }
             let generador = texto.contains("  YES  CSIGenerator") && texto.contains("  YES  CUIMutableCommonAssetStorage")
             DispatchQueue.main.async {
                 alerta.dismiss(animated: true) {

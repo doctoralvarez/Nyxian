@@ -13,6 +13,12 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+## 2.33.1 — 2026-12-28 18:10 (America/Mazatlan)
+
+- "Check On-Device Icon Compiler" no longer crashes: it reads only CoreUI's
+  own class names instead of walking every class in the app, and saves
+  CoreUI-check.txt as it goes.
+
 ## 2.33.0 — 2026-12-28 15:30 (America/Mazatlan)
 
 - Project menu › "Check On-Device Icon Compiler": lists the classes and
