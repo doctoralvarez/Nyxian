@@ -1,0 +1,18 @@
+# myhenge-sweep.yml 1.0.0 (2026-12-28 22:45 America/Mazatlan): every 5 minutes asks la-push-relay (api/henge) to look
+# for Henge Macs that went quiet (Henge closed) and for builds on GitHub's Macs that ended, so My Henge can tell you.
+name: My Henge sweep
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Sweep
+        env:
+          SWEEP_KEY: ${{ secrets.MYHENGE_SWEEP_KEY }}
+        run: curl -fsS --max-time 60 -H "x-sweep-key: ${SWEEP_KEY}" "https://la-push-relay.vercel.app/api/henge?op=sweep" || true
