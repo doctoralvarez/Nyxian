@@ -1,5 +1,8 @@
-# Fork doctoralvarez/Nyxian — version 1.0.0
+# Fork doctoralvarez/Nyxian — version 1.1.0
 # Changelog:
+#  - 1.1.0 (2026-12-29 12:25 America/Mazatlan): each virtual Mac has its own disk, so its own outbox: the sync
+#    now runs once on each runner (labels nyxian and henge) instead of on any Mac. Before, the Henge runner
+#    looked at its empty outbox while the Nyxian IPA waited on the other one.
 #  - 1.0.0 (2026-12-28 13:10 America/Mazatlan): what your Mac built while it had no internet goes up as soon as it
 #    is back online. Every 15 minutes (or "Run workflow") a runner of your Mac looks at its outbox
 #    (~/Library/Caches/NyxianBuild/outbox, filled by tools/fork/ci/offline_build.sh) and, for each finished build
@@ -15,13 +18,17 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: outbox-sync
+  group: outbox-sync-${{ github.event_name }}
   cancel-in-progress: false
 
 jobs:
   sync:
-    name: Upload what your Mac built offline
-    runs-on: [self-hosted, macOS]
+    name: Upload what your Mac built offline (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        label: [nyxian, henge]
+    runs-on: [self-hosted, "${{ matrix.label }}"]
     timeout-minutes: 120
     env:
       GH_TOKEN: ${{ secrets.SDK_REPO_TOKEN }}
