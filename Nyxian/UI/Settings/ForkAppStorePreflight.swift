@@ -21,8 +21,11 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.11.0
+ Fork doctoralvarez/Nyxian — version 1.12.0
  Changelog:
+  - 1.12.0 (2026-12-29 16:45 America/Mazatlan): ForkXcodeOnMac.recentUploads(): the last 3 App Store (Xcode)
+    runs with what happened (running, uploaded, failed, cut off, cancelled), the step reached, the app (each
+    upload sent is remembered by its request), time and length, and the GitHub page to open. Needs proper testing.
   - 1.11.0 (2026-12-20 17:10 America/Mazatlan): ForkBuildNumbers: every upload of each app is remembered
     (version, build, uploaded or why not). Before an upload the build goes past
     every build App Store Connect has for that version and every earlier upload
@@ -974,7 +977,80 @@ enum ForkXcodeOnMac {
                           bundleID: app.projectConfig.bundleid ?? "", version: version, build: build,
                           mode: mode.rawValue, started: Date(), notes: notes)
         pending = job
+        remember(job)
         return try await wait(for: job, progress: progress)
+    }
+
+    /// 1.12.0: one App Store (Xcode) run as the window lists it
+    struct RecentUpload {
+        let app: String
+        let result: String      /* running, ok, failed, cut, cancelled, queued */
+        let step: String
+        let stepIndex: Int
+        let stepTotal: Int
+        let started: Date?
+        let ended: Date?
+        let url: URL?
+    }
+
+    private static let historyKey = "fork.xcode.history"
+
+    /// 1.12.0: the app, version and build of each upload sent, by request (the run's title only has the request)
+    static func remember(_ job: Pending) {
+        var all = UserDefaults.standard.dictionary(forKey: historyKey) as? [String: String] ?? [:]
+        all[job.request] = "\(job.name) \(job.version) (\(job.build))"
+        if all.count > 40 { for k in all.keys.sorted().prefix(all.count - 40) { all[k] = nil } }
+        UserDefaults.standard.set(all, forKey: historyKey)
+    }
+
+    /// 1.12.0: the last 3 App Store (Xcode) runs, newest first
+    static func recentUploads() async -> [RecentUpload] {
+        guard let r = try? await github("https://api.github.com/repos/\(workflowRepository)/actions/workflows/\(workflow)/runs?per_page=3"),
+              r.1 == 200, let runs = (json(r.0) as? [String: Any])?["workflow_runs"] as? [[String: Any]] else { return [] }
+        let names = UserDefaults.standard.dictionary(forKey: historyKey) as? [String: String] ?? [:]
+        let iso = ISO8601DateFormatter()
+        var out: [RecentUpload] = []
+        for run in runs.prefix(3) {
+            let title = run["display_title"] as? String ?? ""
+            let request = title.components(separatedBy: " ").last ?? ""
+            let app = names[request] ?? (pending?.request == request ? (pending?.name ?? "") : "")
+            let status = run["status"] as? String ?? ""
+            let conclusion = run["conclusion"] as? String ?? ""
+            var steps: [[String: Any]] = []
+            var jobStarted: Date?
+            var jobEnded: Date?
+            if let id = run["id"] as? Int,
+               let jr = try? await github("https://api.github.com/repos/\(workflowRepository)/actions/runs/\(id)/jobs?per_page=10"), jr.1 == 200,
+               let jobs = (json(jr.0) as? [String: Any])?["jobs"] as? [[String: Any]] {
+                /* the job on a Mac (the other one only picks the Mac) */
+                let job = jobs.first(where: { ($0["runner_name"] as? String ?? "").isEmpty == false && ($0["name"] as? String ?? "") != "Pick the Mac" }) ?? jobs.last
+                steps = (job?["steps"] as? [[String: Any]] ?? []).filter {
+                    let n = $0["name"] as? String ?? ""
+                    return !(n.hasPrefix("Set up job") || n.hasPrefix("Complete job") || n.hasPrefix("Post "))
+                }
+                jobStarted = (job?["started_at"] as? String).flatMap { iso.date(from: $0) }
+                jobEnded = (job?["completed_at"] as? String).flatMap { iso.date(from: $0) }
+            }
+            let result: String
+            if status == "queued" || status == "waiting" || status == "pending" { result = "queued" }
+            else if status != "completed" { result = "running" }
+            else if conclusion == "success" { result = "ok" }
+            else if steps.contains(where: { ($0["conclusion"] as? String) == "failure" }) { result = "failed" }
+            else if steps.contains(where: { ($0["status"] as? String) == "in_progress" }) { result = "cut" }
+            else if conclusion == "cancelled" { result = "cancelled" }
+            else { result = "failed" }
+            var step: [String: Any]?
+            if result == "failed" { step = steps.first(where: { ($0["conclusion"] as? String) == "failure" }) }
+            if step == nil, result == "cut" || result == "running" { step = steps.last(where: { ($0["status"] as? String) == "in_progress" }) }
+            if step == nil { step = steps.last(where: { ($0["status"] as? String) == "completed" && ($0["conclusion"] as? String) != "skipped" }) }
+            let index = step.flatMap { s in steps.firstIndex(where: { ($0["number"] as? Int) == (s["number"] as? Int) }) }.map { $0 + 1 } ?? 0
+            let started = jobStarted ?? (run["run_started_at"] as? String).flatMap { iso.date(from: $0) }
+            out.append(RecentUpload(app: app, result: result, step: step?["name"] as? String ?? "",
+                                    stepIndex: index, stepTotal: steps.count, started: started,
+                                    ended: status == "completed" ? (jobEnded ?? (run["updated_at"] as? String).flatMap { iso.date(from: $0) }) : nil,
+                                    url: (run["html_url"] as? String).flatMap { URL(string: $0) }))
+        }
+        return out
     }
 
     /// 1.6.0: follows an upload already sent (now, or before Nyxian was closed) until Xcode's answer

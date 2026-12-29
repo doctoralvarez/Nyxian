@@ -13,6 +13,15 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+## 2.37.0 — 2026-12-29 16:45 (America/Mazatlan)
+
+- Settings › App Store Connect: at the bottom, "Recent Uploads" lists the last
+  1 to 3 uploads sent to Xcode on Mac: the app, the result (Uploaded, Failed,
+  Cut off, Cancelled, Running), the step it reached, when and how long it took.
+  Tap one to open that run on GitHub.
+- Builds on your Mac keep Node.js, Java, the test miniJVM and the Python venv
+  there, and only download what changed.
+
 ## 2.36.1 — 2026-12-29 16:30 (America/Mazatlan)
 
 - Settings › App Store Connect › Refresh State no longer closes Nyxian when

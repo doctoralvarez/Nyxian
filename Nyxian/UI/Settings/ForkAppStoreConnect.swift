@@ -21,8 +21,11 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.17.2
+ Fork doctoralvarez/Nyxian — version 1.18.0
  Changelog:
+  - 1.18.0 (2026-12-29 16:45 America/Mazatlan): at the bottom, "Recent Uploads": the last 1 to 3 uploads to
+    Xcode on Mac (app, uploaded / failed / cut off / cancelled / running, the step it reached, when and how
+    long); a tap opens that run on GitHub. Read again when the window appears and with Refresh State.
   - 1.17.2 (2026-12-29 16:30 America/Mazatlan): Refresh State no longer crashes when the Mac's answer
     arrives: the rows of the state section now use the count the table was given (the Cancel row disappeared
     between the count and the drawing, so a message row pointed past the end of the list). Needs proper testing.
@@ -1103,7 +1106,24 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
 
     /// Sections
     /* 1.10.0: Xcode on Mac first */
-    private let sXcode = 0, sAccount = 1, sSigning = 2, sIcon = 3, sUpload = 4, sStatus = 5
+    private let sXcode = 0, sAccount = 1, sSigning = 2, sIcon = 3, sUpload = 4, sStatus = 5, sRecent = 6
+    /* 1.18.0: the last App Store (Xcode) runs, read from GitHub */
+    private var recentUploads: [ForkXcodeOnMac.RecentUpload] = []
+    private var recentLoaded = false
+
+    private func loadRecentUploads() {
+        Task { [weak self] in
+            let list = await ForkXcodeOnMac.recentUploads()
+            await MainActor.run {
+                guard let self else { return }
+                self.recentUploads = list
+                self.recentLoaded = true
+                if self.tableView.numberOfSections > self.sRecent {
+                    self.tableView.reloadSections(IndexSet(integer: self.sRecent), with: .none)
+                }
+            }
+        }
+    }
     private var xcodeApps: [NXProject] = []
     private var preflightOnly = false
 
@@ -1150,6 +1170,7 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
         /* 1.5.0: export compliance NO in every app that says nothing (your rule for all your apps) */
         xcodeApps.forEach { ForkPreflight.ensureEncryptionExempt($0) }
         tableView.reloadData()
+        loadRecentUploads()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -1159,7 +1180,7 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
 
     // MARK: table
 
-    override func numberOfSections(in tableView: UITableView) -> Int { 6 }
+    override func numberOfSections(in tableView: UITableView) -> Int { 7 }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch section {
@@ -1168,6 +1189,7 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
         case sIcon: return max(icons.count, 1)
         case sXcode: return 1 + max(xcodeApps.count, 1)
         case sUpload: return 2
+        case sRecent: return max(recentUploads.count, 1)
         default:
             /* 1.17.2: the rows are drawn with this same count, even if the upload ends meanwhile */
             shownCancelRows = cancelRows
@@ -1198,6 +1220,7 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
         case sSigning: return "Distribution Signing"
         case sIcon: return "App Icon (Assets.car)"
         case sUpload: return "Upload .ipa Directly"
+        case sRecent: return "Recent Uploads"
         default: return "Last Upload"
         }
     }
@@ -1217,6 +1240,55 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
         default:
             return nil
         }
+    }
+
+    /// 1.18.0: one row of Recent Uploads
+    private func recentCell(_ row: Int) -> UITableViewCell {
+        let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
+        guard recentUploads.indices.contains(row) else {
+            cell.textLabel?.text = recentLoaded ? "No uploads yet (or GitHub could not be read)" : "Reading GitHub…"
+            cell.textLabel?.textColor = .secondaryLabel
+            cell.selectionStyle = .none
+            return cell
+        }
+        let u = recentUploads[row]
+        let look: (String, String, UIColor)
+        switch u.result {
+        case "ok": look = ("Uploaded", "checkmark.circle.fill", .systemGreen)
+        case "failed": look = ("Failed", "xmark.circle.fill", .systemRed)
+        case "cut": look = ("Cut off", "bolt.horizontal.circle.fill", .systemYellow)
+        case "cancelled": look = ("Cancelled", "minus.circle.fill", .systemGray)
+        case "queued": look = ("Waiting for a Mac", "clock.fill", .systemGray)
+        default: look = ("Running", "hammer.circle.fill", .systemOrange)
+        }
+        cell.imageView?.image = UIImage(systemName: look.1)
+        cell.imageView?.tintColor = look.2
+        cell.textLabel?.text = (u.app.isEmpty ? "Upload" : u.app) + " · " + look.0
+        cell.textLabel?.numberOfLines = 2
+        var lines: [String] = []
+        if !u.step.isEmpty {
+            let n = u.stepTotal > 0 && u.stepIndex > 0 ? " (\(u.stepIndex)/\(u.stepTotal))" : ""
+            switch u.result {
+            case "failed": lines.append("Failed at: " + u.step + n)
+            case "cut": lines.append("Stopped at: " + u.step + n)
+            case "ok": lines.append("Last step: " + u.step + n)
+            default: lines.append("At: " + u.step + n)
+            }
+        }
+        var when: [String] = []
+        if let s = u.started {
+            let f = RelativeDateTimeFormatter()
+            f.unitsStyle = .short
+            when.append(f.localizedString(for: s, relativeTo: Date()))
+            let secs = Int((u.ended ?? Date()).timeIntervalSince(s))
+            if secs > 0 { when.append(secs >= 3600 ? "\(secs / 3600) h \((secs % 3600) / 60) min" : "\(max(1, secs / 60)) min") }
+        }
+        if !when.isEmpty { lines.append(when.joined(separator: " · ")) }
+        cell.detailTextLabel?.text = lines.joined(separator: "\n")
+        cell.detailTextLabel?.numberOfLines = 0
+        cell.detailTextLabel?.textColor = .secondaryLabel
+        cell.accessoryType = u.url == nil ? .none : .disclosureIndicator
+        return cell
     }
 
     private func valueCell(_ title: String, _ value: String, symbol: String, accessory: Bool = true) -> UITableViewCell {
@@ -1315,6 +1387,8 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
             c.imageView?.image = UIImage(systemName: "hammer.circle.fill")
             c.accessoryType = .disclosureIndicator
             return c
+        case sRecent:
+            return recentCell(row)
         case sUpload:
             if row == 1 { return actionCell("Preflight .ipa (no upload)", symbol: "checklist", enabled: !busy) }
             return actionCell(busy ? "Working…" : "Upload .ipa to App Store Connect", symbol: "icloud.and.arrow.up.fill", enabled: !busy)
@@ -1360,6 +1434,8 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
         tableView.deselectRow(at: indexPath, animated: true)
         let row = indexPath.row
         switch indexPath.section {
+        case sRecent:
+            if recentUploads.indices.contains(row), let url = recentUploads[row].url { UIApplication.shared.open(url) }
         case sAccount:
             if row == 2 { pick(.p8) }
             if row == 3 { testConnection() }
@@ -1392,6 +1468,8 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
                 return
             }
             if row == 1 {
+                /* 1.18.0: Recent Uploads read again too */
+                loadRecentUploads()
                 /* 1.6.0: Xcode first: an upload still on its way, or Apple still processing it */
                 if let job = ForkXcodeOnMac.pending {
                     resumeXcode(job)
