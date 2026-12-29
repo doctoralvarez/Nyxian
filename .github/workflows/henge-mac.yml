@@ -1,0 +1,205 @@
+# henge-mac.yml 1.0.0 (2026-12-28 18:30 America/Mazatlan)
+# Builds the doctoralvarez/Henge fork on your own Mac: the runner registered in THIS repo (self-hosted, nyxian),
+# since the Henge repo has no runner of its own. Same steps as Henge's build-henge.yml (own-mac), never publishes;
+# the IPA goes to nyxian-sdk, release "ipa". ccache and Xcode's compilation cache stay on the Mac between builds.
+name: Henge (your Mac)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Henge fork branch
+        default: disco-ampliable
+        required: true
+
+env:
+  HUSK: ${{ github.workspace }}/Husk
+  # The Makefile takes its slirp headers from IOS_DEPS, not HUSK:
+  #   IOS_DEPS ?= $(HOME)/Documents/Coding/Husk/build/ios-arm64/sysroot
+  # (HUSK is only read by ios/scripts/fetch_deps.sh.)
+  IOS_DEPS: ${{ github.workspace }}/Husk/build/ios-arm64/sysroot
+  # What was compiled before comes back from these: ccache for the engine and the installer, Xcode's compilation
+  # cache for the app. Kept between builds (actions/cache below; on own-mac they simply stay on the Mac).
+  CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
+  CCACHE_BASEDIR: ${{ github.workspace }}
+  CCACHE_NOHASHDIR: "1"
+  CCACHE_SLOPPINESS: time_macros,include_file_mtime,include_file_ctime
+  CCACHE_MAXSIZE: 2G
+  HENGE_XCODE_CAS: ${{ github.workspace }}/.cache/xcode-cas
+
+jobs:
+  build:
+    # Xcode 27 image (arm64, GA since Oct 2026). Plain `xcode-27` is a standard
+    # runner, so it's free on public repos; `xcode-27-xlarge` is a paid larger
+    # runner. Table: https://github.com/actions/runner-images#available-images
+    # own-mac: a Mac of the owner's, registered as a runner of this repo with the label `henge`.
+    runs-on: [self-hosted, nyxian]
+    timeout-minutes: 600
+
+    steps:
+      # For when no xcode-27 machine is free. Henge uses iOS 27's SDK.
+      - name: Choose Xcode 27
+        if: false
+        run: |
+          sw_vers; ls -d /Applications/Xcode*.app
+          x=$(ls -d /Applications/Xcode*27*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true)
+          [ -n "$x" ] || { echo "::error::This image has no Xcode 27"; exit 1; }
+          sudo xcode-select -s "$x/Contents/Developer"
+          xcodebuild -version; xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Check this Mac has what the build needs
+        if: true
+        run: |
+          for d in /opt/homebrew/bin /usr/local/bin "$HOME/.cargo/bin"; do [ -d "$d" ] && echo "$d" >> "$GITHUB_PATH"; done
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin:$PATH"
+          sw_vers; uname -m; df -h "$GITHUB_WORKSPACE"
+          xcodebuild -version || { echo "::error::Install Xcode, then run: sudo xcode-select -s /Applications/Xcode.app"; exit 1; }
+          xcrun --sdk iphoneos --show-sdk-version
+          command -v brew || { echo "::error::Install Homebrew first: https://brew.sh"; exit 1; }
+
+      - name: Check out Henge (your fork)
+        uses: actions/checkout@v4
+        with:
+          repository: doctoralvarez/Henge
+          ref: ${{ inputs.ref }}
+          path: Henge
+
+      # fetch_deps.sh copies prebuilt pieces out of a BUILT Husk checkout:
+      # StikJIT.xcframework (vendored in Husk's repo, comes with checkout),
+      # libhusk_rppairing.a (scripts/build_rppairing_ios.sh) and the
+      # libslirp/glib/intl/pcre2 static libs (scripts/build_ios.sh).
+      # A grow that damages a disk must never reach an IPA: check it on a real APFS disk first.
+      - name: Test growing a disk
+        working-directory: Henge
+        run: |
+          make test-disk-growth
+          for i in 1 2; do bash tests/test_disk_growth_apfs.sh; done
+
+      # Several CPUs at once: an engine that mixes up the guest's memory must never reach an IPA.
+      - name: Test the engine's memory
+        working-directory: Henge
+        run: |
+          ulimit -s 65520
+          make test-mp build/test_mem build/test_mmu
+          ./build/test_mem; ./build/test_mmu
+
+      - name: Test the clipboard
+        working-directory: Henge
+        run: |
+          make test-share-clipboard test-power-button test-hvsparse test-mac-snapshots
+          python3 tools/check_strings.py
+
+      - name: Check out Husk
+        uses: actions/checkout@v4
+        with:
+          repository: Leviidev/Husk
+          path: Husk
+
+      - name: Cache Husk's sources and prebuilt iOS pieces
+        uses: actions/cache@v4
+        with:
+          path: |
+            Husk/third_party/build
+            Husk/build
+          key: husk-ios-arm64-${{ hashFiles('Husk/scripts/build_ios.sh', 'Husk/scripts/fetch_sources.sh') }}
+
+      - name: Bring back what earlier builds compiled
+        if: false
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/ccache
+            .cache/xcode-cas
+          key: henge-compiled-${{ github.run_id }}
+          restore-keys: henge-compiled-
+
+      - name: Install build tools
+        run: |
+          set -euxo pipefail
+          brew install xcodegen meson ninja pkg-config ccache
+          ccache -z
+          # Runner images ship rustup; add the iOS target if it's missing.
+          rustup target add aarch64-apple-ios || {
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+            rustup target add aarch64-apple-ios
+          }
+
+      # build_ios.sh builds from third_party/build/<name>; the sources are
+      # fetched by fetch_sources.sh, which Husk's own ci_build.sh runs first.
+      - name: Fetch Husk's third-party sources
+        working-directory: Husk
+        run: bash scripts/fetch_sources.sh
+
+      # Henge only needs these three sysroot pieces: libffi (a glib dep),
+      # glib (whose meson subprojects also produce libpcre2-8 and libintl),
+      # and libslirp (the guest network). Skip Husk's pixman/libucontext/qemu
+      # stages entirely: that's the Android emulator, minutes instead of an
+      # hour-plus.
+      - name: Build the iOS libraries Henge needs
+        working-directory: Husk
+        run: bash scripts/build_ios.sh libffi glib libslirp
+
+      - name: Build Husk's on-device pairing library
+        working-directory: Husk
+        run: bash scripts/build_rppairing_ios.sh
+
+      - name: Copy prebuilt deps into Henge
+        working-directory: Henge
+        run: zsh ios/scripts/fetch_deps.sh
+
+      - name: Build the restore stack (libirecovery, usbmuxd, idevicerestore)
+        working-directory: Henge
+        run: zsh tools/build_ios_restore.sh
+
+      - name: Build the engine
+        working-directory: Henge
+        run: make ios-lib
+
+      - name: Package Henge.ipa
+        working-directory: Henge
+        run: zsh ios/scripts/package_ipa.sh
+
+      - name: How much came from the caches
+        if: always()
+        run: ccache -s || true
+
+      - name: Show the build log if packaging failed
+        if: failure()
+        working-directory: Henge
+        run: grep -nE -B12 -A6 "error:" ios/build/DerivedData.buildlog | cut -c1-600 | tail -150 || true
+
+      # As the IPA itself, not inside a zip: Safari on the iPad gets stuck with the zip.
+      - name: Name the IPA
+        working-directory: Henge
+        run: |
+          mkdir -p "$RUNNER_TEMP/ipa"
+          cp "$HOME/Desktop/Henge.ipa" "$RUNNER_TEMP/ipa/Henge_$(plutil -extract CFBundleShortVersionString raw ios/Henge/Info.plist).ipa"
+
+      - name: Upload Henge.ipa
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/ipa/*.ipa
+          archive: false
+          if-no-files-found: error
+
+      - name: Package Henge.tipa
+        working-directory: Henge
+        run: zsh ios/scripts/package_ipa.sh --trollstore
+
+      - name: Upload Henge.tipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: Henge-tipa-${{ github.sha }}
+          path: ~/Desktop/Henge.tipa
+          if-no-files-found: error
+
+      - name: Upload Henge IPA to nyxian-sdk (release ipa)
+        working-directory: Henge
+        env:
+          GH_TOKEN: ${{ secrets.SDK_REPO_TOKEN }}
+        run: |
+          V=$(plutil -extract CFBundleShortVersionString raw ios/Henge/Info.plist)
+          N="Henge_${V}-mac.ipa"
+          cp "$HOME/Desktop/Henge.ipa" "$RUNNER_TEMP/$N"
+          gh release upload ipa "$RUNNER_TEMP/$N" -R doctoralvarez/nyxian-sdk --clobber
+          echo "https://github.com/doctoralvarez/nyxian-sdk/releases/download/ipa/$N"
