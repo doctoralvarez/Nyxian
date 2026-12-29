@@ -21,8 +21,12 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.1.0
+ Fork doctoralvarez/Nyxian — version 1.2.0
  Changelog:
+  - 1.2.0 (2026-12-28 19:55 America/Mazatlan): ForkOnDeviceIcon: Config/AppIcon.png compiled into Config/AssetCatalog
+    on this device with CoreUI's own writer (ForkCarWriter, tested on the Mac against actool: same keys, sizes and
+    opaque flag), read back before it is kept. Set App Icon uses it first and the Mac only if it fails; the
+    project menu has "Compile Icon on This Device" with the report. Needs proper testing.
   - 1.1.0 (2026-12-28 18:10 America/Mazatlan): it crashed on the iPhone. The list of other CoreUI classes walked
     objc_copyClassList, whose Swift array retains every class in the process, and a few runtime classes can't be
     retained (crash). It now reads only CoreUI's own class names as C strings (objc_copyImageNames +
@@ -184,6 +188,49 @@ enum ForkCoreUIProbe {
                     fin.addAction(UIAlertAction(title: "Copy text", style: .default) { _ in UIPasteboard.general.string = texto })
                     fin.addAction(UIAlertAction(title: "Close", style: .cancel))
                     presenter.present(fin, animated: true)
+                }
+            }
+        }
+    }
+}
+
+
+/// fork 2.35: the app icon's asset catalog made on this device (no Mac, no actool)
+enum ForkOnDeviceIcon {
+    /// Compiles Config/AppIcon.png into Config/AssetCatalog. Returns the problem (nil when it worked) and the log.
+    static func compile(_ project: NXProject) -> (problem: String?, log: String) {
+        let root: URL = project.url as URL
+        let iconURL = ForkAssetCatalog.iconURL(root)
+        guard let image = UIImage(contentsOfFile: iconURL.path)?.cgImage else {
+            return ("There is no Config/AppIcon.png yet: use Set App Icon first.", "")
+        }
+        let folder = ForkAssetCatalog.folder(root)
+        let log = NSMutableArray()
+        let problem: String? = ForkCarWriter.compileAppIcon(image, intoFolder: folder.path, log: log)
+        if problem == nil, let hash = ForkAssetCatalog.sha256(of: iconURL) {
+            try? hash.write(to: folder.appendingPathComponent("source.sha256"), atomically: true, encoding: .utf8)
+        }
+        let lines: [String] = log.compactMap { $0 as? String }
+        return (problem, lines.joined(separator: "\n"))
+    }
+
+    /// Compiles in the background and shows the result with the report
+    static func compileAndShow(_ project: NXProject, from presenter: UIViewController, done: @escaping () -> Void) {
+        let espera = UIAlertController(title: "Compile Icon", message: "Writing Assets.car on this device…", preferredStyle: .alert)
+        presenter.present(espera, animated: true)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = compile(project)
+            DispatchQueue.main.async {
+                espera.dismiss(animated: true) {
+                    let ok = result.problem == nil
+                    let message: String = ok
+                        ? "Assets.car is ready in Config/AssetCatalog, made on this device. The next .ipa you export carries it."
+                        : "It could not be made here: " + (result.problem ?? "") + "\nSet App Icon still compiles it on your Mac."
+                    let fin = UIAlertController(title: ok ? "Icon Compiled" : "Icon Not Compiled", message: message, preferredStyle: .alert)
+                    fin.addAction(UIAlertAction(title: "Copy Report", style: .default) { _ in UIPasteboard.general.string = result.log })
+                    fin.addAction(UIAlertAction(title: "OK", style: .cancel))
+                    presenter.present(fin, animated: true)
+                    done()
                 }
             }
         }

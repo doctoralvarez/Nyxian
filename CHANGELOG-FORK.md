@@ -13,6 +13,15 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+## 2.35.0 — 2026-12-28 19:55 (America/Mazatlan)
+
+- The app icon's Assets.car is made on this device, no Mac and no actool:
+  CoreUI's own writer (ForkCarWriter) draws the icon into a built-in actool
+  template (same keys, sizes and opaque flag as actool, checked on the Mac
+  with assetutil) and reads it back before keeping it. Set App Icon uses it
+  first; the Mac only if it fails. Project menu › "Compile Icon on This
+  Device" does it again from Config/AppIcon.png and shows the report.
+
 ## 2.34.0 — 2026-12-28 19:10 (America/Mazatlan)
 
 - Projects list › sort button (two arrows, top right): Manual (the order you

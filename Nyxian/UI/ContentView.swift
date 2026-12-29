@@ -21,8 +21,11 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.69.0
+ Fork doctoralvarez/Nyxian — version 1.70.0
  Changelog:
+  - 1.70.0 (2026-12-28 19:55 America/Mazatlan): the app icon's Assets.car is made on this device (ForkOnDeviceIcon,
+    CoreUI's writer): Set App Icon tries it first and sends the icon to your Mac only if it fails; project menu ›
+    "Compile Icon on This Device".
   - 1.69.0 (2026-12-28 19:10 America/Mazatlan): projects list › sort button (arrows): Manual (drag), Name A-Z / Z-A,
     Size largest / smallest first, Modified newest / oldest first (ForkProjectSort). Dragging a project while
     another order is chosen switches back to Manual.
@@ -1308,7 +1311,15 @@ import Network
             let coreUICheck: UIAction = UIAction(title: "Check On-Device Icon Compiler", image: UIImage(systemName: "stethoscope")) { _ in
                 ForkCoreUIProbe.presentar(from: self)
             }
-            let iconMenu = UIMenu(title: "", options: .displayInline, children: [setIcon, coreUICheck])
+            /* fork 1.70.0: Assets.car made on this device from Config/AppIcon.png, with the report */
+            let compileIcon: UIAction = UIAction(title: "Compile Icon on This Device", image: UIImage(systemName: "hammer")) { _ in
+                guard let project = self.forkProject(at: indexPath) else { return }
+                ForkOnDeviceIcon.compileAndShow(project, from: self) { [weak self] in
+                    ForkProjectIconLookup.forget(project)
+                    self?.tableView.reloadData()
+                }
+            }
+            let iconMenu = UIMenu(title: "", options: .displayInline, children: [setIcon, compileIcon, coreUICheck])
             return UIMenu(children: [exportIPA, uploadConnect, export, exportSwiftPM, updateSwiftPM, iconMenu, rename, showInFiles, item])
         }
     }
@@ -3512,18 +3523,19 @@ extension ContentViewController {
                 try ForkAppIcon.install(image, in: project)
                 ForkProjectIconLookup.forget(project)
                 tableView.reloadData()
-                forkGitHubAlert("App Icon", "Saved. A square image of 1024 × 1024 works best.\nAssets.car (the App Store's asset catalog) is being compiled by actool on your Mac (GitHub's Mac if yours is busy or off) in the background; the next .ipa you export carries it by itself.")
-                /* fork 1.56.0: Assets.car compiled by itself (actool on a Mac) */
                 let name = project.projectConfig.displayName ?? (project.url as URL).lastPathComponent
-                ForkASCIconCompiler.autoCompile(project) { problem in
-                    if let problem {
-                        NXAlertDiagnosticPresenter.notifyUser(with: .warning, withMessage: "\(name) icon: \(problem)", withDelay: 0.0)
-                    } else {
-                        ForkProjectIconLookup.forget(project)
-                        /* fork 1.66.1: which Mac compiled it (your Mac first) */
-                        let machine = ForkASCIconCompiler.lastMachine
-                        let whereText = machine.isEmpty ? "" : " (\(machine))"
-                        NXAlertDiagnosticPresenter.notifyUser(with: .note, withMessage: "\(name): Assets.car ready\(whereText), it goes into the next .ipa.", withDelay: 0.0)
+                /* fork 1.70.0: Assets.car made on this device first (CoreUI); the Mac only if that fails */
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let local = ForkOnDeviceIcon.compile(project)
+                    DispatchQueue.main.async {
+                        if local.problem == nil {
+                            ForkProjectIconLookup.forget(project)
+                            self.tableView.reloadData()
+                            self.forkGitHubAlert("App Icon", "Saved, and Assets.car (the App Store's asset catalog) was made on this device. The next .ipa you export carries it.")
+                        } else {
+                            self.forkGitHubAlert("App Icon", "Saved. A square image of 1024 × 1024 works best.\nAssets.car could not be made on this device (\(local.problem ?? "")), so actool on your Mac compiles it in the background; the next .ipa you export carries it by itself.")
+                            self.forkCompileIconOnMac(project, name: name)
+                        }
                     }
                 }
             } catch {
@@ -12424,3 +12436,20 @@ extension ContentViewController {
     private static var forkLastDuoNotice: Bool? = nil
 }
 
+// MARK: - fork 1.70.0: the Mac's actool, when the device can't write Assets.car
+
+extension ContentViewController {
+    func forkCompileIconOnMac(_ project: NXProject, name: String) {
+        ForkASCIconCompiler.autoCompile(project) { problem in
+                    if let problem {
+                        NXAlertDiagnosticPresenter.notifyUser(with: .warning, withMessage: "\(name) icon: \(problem)", withDelay: 0.0)
+                    } else {
+                        ForkProjectIconLookup.forget(project)
+                        /* fork 1.66.1: which Mac compiled it (your Mac first) */
+                        let machine = ForkASCIconCompiler.lastMachine
+                        let whereText = machine.isEmpty ? "" : " (\(machine))"
+                        NXAlertDiagnosticPresenter.notifyUser(with: .note, withMessage: "\(name): Assets.car ready\(whereText), it goes into the next .ipa.", withDelay: 0.0)
+                    }
+                }
+    }
+}
