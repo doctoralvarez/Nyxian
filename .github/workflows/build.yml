@@ -209,10 +209,14 @@ jobs:
       - name: Python 3.14 from Homebrew (fork)
         if: steps.setup-python.outcome != 'success'
         run: |
-          brew install python@3.14
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          brew list --versions python@3.14 >/dev/null 2>&1 || brew install python@3.14
           # a venv of its own: pip installs where every later python3 looks
-          "$(brew --prefix python@3.14)/bin/python3.14" -m venv "$RUNNER_TEMP/python314"
-          echo "$RUNNER_TEMP/python314/bin" >> "$GITHUB_PATH"
+          # fork 2026-12-29: on your Mac the venv (and what pip put in it) is kept between builds
+          venv="$RUNNER_TEMP/python314"
+          if [ "${{ runner.environment }}" = "self-hosted" ]; then venv="$HOME/Library/Caches/NyxianBuild/python314-venv"; fi
+          [ -x "$venv/bin/python3" ] && "$venv/bin/python3" -c 'import sys' 2>/dev/null || { rm -rf "$venv"; "$(brew --prefix python@3.14)/bin/python3.14" -m venv "$venv"; }
+          echo "$venv/bin" >> "$GITHUB_PATH"
 
       - name: Test Python terminal (fork)
         run: python3 tools/fork/test_python_terminal.py
@@ -220,13 +224,24 @@ jobs:
       - name: Test Nyxian Shell (fork)
         run: |
           # java, javac and jar with miniJVM built for this Mac (the same sources as the iOS one)
-          TEST_DIR="$RUNNER_TEMP/minijvm" HOST_ONLY=1 ./tools/fork/build_java_runtime.sh > "$RUNNER_TEMP/minijvm.log" 2>&1 \
-            && export NYXIAN_TEST_JAVA_HOME="$RUNNER_TEMP/minijvm" || { tail -20 "$RUNNER_TEMP/minijvm.log"; echo "::warning::miniJVM for the test did not build; Java not tested"; }
+          # fork 2026-12-29: on your Mac the miniJVM built for this test is kept per version of the build script
+          jdir="$RUNNER_TEMP/minijvm"
+          if [ "${{ runner.environment }}" = "self-hosted" ]; then
+            jdir="$HOME/Library/Caches/NyxianBuild/minijvm-host/${{ hashFiles('tools/fork/build_java_runtime.sh') }}"
+          fi
+          if [ -f "$jdir/.complete" ]; then
+            echo "miniJVM for the test kept on this Mac: $jdir"; export NYXIAN_TEST_JAVA_HOME="$jdir"
+          else
+            rm -rf "$jdir"
+            TEST_DIR="$jdir" HOST_ONLY=1 ./tools/fork/build_java_runtime.sh > "$RUNNER_TEMP/minijvm.log" 2>&1 \
+              && { touch "$jdir/.complete"; export NYXIAN_TEST_JAVA_HOME="$jdir"; } || { tail -20 "$RUNNER_TEMP/minijvm.log"; echo "::warning::miniJVM for the test did not build; Java not tested"; }
+          fi
           python3 tools/fork/test_python_shell.py
 
       - name: Test Python editor help and plots (fork)
         run: |
-          python3 -m pip install --quiet jedi matplotlib pyflakes pytest
+          # fork 2026-12-29: nothing to download when they are already in this Python
+          python3 -c 'import jedi, matplotlib, pyflakes, pytest' 2>/dev/null || python3 -m pip install --quiet jedi matplotlib pyflakes pytest
           python3 tools/fork/test_python_helpers.py
 
       - name: Test terminal line discipline (fork)
@@ -265,7 +280,9 @@ jobs:
           set -e
 
           # Packages we desperately need
-          brew install ldid dpkg libarchive
+          # fork 2026-12-29: already installed on your Mac: no Homebrew update download each build
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+          for p in ldid dpkg libarchive; do brew list --versions "$p" >/dev/null 2>&1 || brew install "$p"; done
 
       - name: Setup
         run: |
@@ -476,6 +493,8 @@ jobs:
         timeout-minutes: 8
         run: bash tools/fork/ci/mac_cache.sh setup nyxian 2G
 
+      # fork 2026-12-29: every file of the node-ios release is kept on your Mac (tools/fork/ci/kept_download.sh)
+      # and only downloaded again when it changes on the release. Needs proper testing.
       - name: Node.js 22 runtime (node-ios release)
         id: node22
         continue-on-error: true
@@ -485,7 +504,7 @@ jobs:
           NODE22_ASSET: node22-ios-22.9.0-728c1b6.zip
         run: |
           mkdir -p Shared
-          gh release download node-ios -R doctoralvarez/nyxian-sdk -p "$NODE22_ASSET" -O Shared/node-ios.zip --clobber
+          bash tools/fork/ci/kept_download.sh doctoralvarez/nyxian-sdk node-ios "$NODE22_ASSET" Shared/node-ios.zip
           unzip -l Shared/node-ios.zip | grep -q ' node/lib/NodeMobile$' && unzip -l Shared/node-ios.zip | grep -q ' node/bin/node$'
           echo "Node.js $(unzip -p Shared/node-ios.zip node/VERSION) · npm $(unzip -p Shared/node-ios.zip node/NPM_VERSION)"
           # 2.28.1: without JIT, fetch and TypeScript need help (no WebAssembly): the launcher (1.1.0) loads
@@ -508,7 +527,7 @@ jobs:
           # 2.29.0: Node's C/C++ headers (node-headers.yml keeps them on nyxian-sdk) in node/include/node,
           # for native modules compiled on the iPad (nyxian-gyp). Needs proper testing.
           nv=$(cat "$work/node/VERSION" 2>/dev/null | tr -d 'v \n')
-          if [ -n "$nv" ] && gh release download node-ios -R doctoralvarez/nyxian-sdk -p "node-headers-$nv.tar.gz" -O "$work/headers.tgz" --clobber 2>/dev/null; then
+          if [ -n "$nv" ] && bash tools/fork/ci/kept_download.sh doctoralvarez/nyxian-sdk node-ios "node-headers-$nv.tar.gz" "$work/headers.tgz" >/dev/null 2>&1; then
             tar -xzf "$work/headers.tgz" -C "$work/node" --strip-components=1 && rm -f "$work/headers.tgz"
             echo "Node headers $nv: $(ls "$work/node/include/node" | wc -l | tr -d ' ') files in node/include/node"
           else
@@ -535,11 +554,11 @@ jobs:
           # 2.30.0 (2026-12-26 12:45): npm packages that come with Nyxian (node-packages.yml installs them on GitHub's
           # Linux machines and keeps node-packages.tar.gz on nyxian-sdk): node/lib/nyxian_modules, which
           # Nyxian adds to NODE_PATH after the global packages. Needs proper testing.
-          if gh release download node-ios -R doctoralvarez/nyxian-sdk -p node-packages.tar.gz -O "$work/pkgs.tgz" --clobber 2>/dev/null; then
+          if bash tools/fork/ci/kept_download.sh doctoralvarez/nyxian-sdk node-ios node-packages.tar.gz "$work/pkgs.tgz"; then
             tar -xzf "$work/pkgs.tgz" -C "$work/node/lib" && rm -f "$work/pkgs.tgz"
             # sharp's iOS module (node-addons.yml): where sharp looks first, src/build/Release
             sv=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$work/node/lib/nyxian_modules/node_modules/sharp/package.json" 2>/dev/null || true)
-            if [ -n "$sv" ] && gh release download node-ios -R doctoralvarez/nyxian-sdk -p "sharp-ios-arm64-$sv.node" -D "$work/node/lib/nyxian_modules/node_modules/sharp/src/build/Release" --clobber 2>/dev/null; then
+            if [ -n "$sv" ] && bash tools/fork/ci/kept_download.sh doctoralvarez/nyxian-sdk node-ios "sharp-ios-arm64-$sv.node" "$work/node/lib/nyxian_modules/node_modules/sharp/src/build/Release/sharp-ios-arm64-$sv.node" >/dev/null 2>&1; then
               echo "sharp $sv for iOS included"
             elif [ -n "$sv" ]; then
               echo "::warning::sharp-ios-arm64-$sv.node not on nyxian-sdk yet (run the Node.js native modules workflow)"
@@ -547,7 +566,7 @@ jobs:
             # canvas' iOS module (node-addons.yml): canvas loads build/Release/canvas.node
             cv=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$work/node/lib/nyxian_modules/node_modules/canvas/package.json" 2>/dev/null || true)
             cdir="$work/node/lib/nyxian_modules/node_modules/canvas/build/Release"
-            if [ -n "$cv" ] && mkdir -p "$cdir" && gh release download node-ios -R doctoralvarez/nyxian-sdk -p "canvas-ios-arm64-$cv.node" -O "$cdir/canvas.node" --clobber 2>/dev/null; then
+            if [ -n "$cv" ] && mkdir -p "$cdir" && bash tools/fork/ci/kept_download.sh doctoralvarez/nyxian-sdk node-ios "canvas-ios-arm64-$cv.node" "$cdir/canvas.node" >/dev/null 2>&1; then
               echo "canvas $cv for iOS included"
             elif [ -n "$cv" ]; then
               rm -f "$cdir/canvas.node"; echo "::warning::canvas-ios-arm64-$cv.node not on nyxian-sdk yet (run the Node.js native modules workflow)"
@@ -602,8 +621,23 @@ jobs:
           ./tools/fork/backup_asset.sh save node-runtime "node-ios-18.20.4-${{ hashFiles('tools/fork/build_node_runtime.sh', 'tools/fork/node_launcher.c') }}.zip" Shared/node-ios.zip || true
 
       # fork: Java for iOS (miniJVM, an interpreter) with javac (janino): Shared/java-ios.zip
+      # fork 2026-12-29: the Java runtime is kept on your Mac too. Needs proper testing.
+      - name: Java runtime kept on your Mac
+        id: java-local
+        if: runner.environment == 'self-hosted'
+        continue-on-error: true
+        run: |
+          f="$HOME/Library/Caches/NyxianBuild/java/java-ios-minijvm-${{ hashFiles('tools/fork/build_java_runtime.sh', 'tools/fork/java_launcher.c') }}.zip"
+          if [ -s "$f" ] && unzip -tqq "$f" >/dev/null 2>&1; then
+            mkdir -p Shared; cp -c "$f" Shared/java-ios.zip 2>/dev/null || cp "$f" Shared/java-ios.zip
+            touch "$f"; echo "hit=true" >> "$GITHUB_OUTPUT"; echo "Java runtime from this Mac: $f"
+          else
+            echo "Not on this Mac yet: $f"
+          fi
+
       - name: Restore Java runtime cache
         id: java-cache
+        if: steps.java-local.outputs.hit != 'true'
         uses: actions/cache/restore@v4
         with:
           path: Shared/java-ios.zip
@@ -611,7 +645,7 @@ jobs:
 
       - name: Restore Java runtime from the backup (cache miss)
         id: java-backup
-        if: steps.java-cache.outputs.cache-hit != 'true'
+        if: steps.java-local.outputs.hit != 'true' && steps.java-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.SDK_REPO_TOKEN }}
@@ -621,17 +655,27 @@ jobs:
           mv "$name" Shared/java-ios.zip
 
       - name: Pack Java runtime (cache miss)
-        if: steps.java-cache.outputs.cache-hit != 'true' && steps.java-backup.outcome != 'success'
+        if: steps.java-local.outputs.hit != 'true' && steps.java-cache.outputs.cache-hit != 'true' && steps.java-backup.outcome != 'success'
         run: ./tools/fork/build_java_runtime.sh
 
+      - name: Keep the Java runtime on your Mac
+        if: runner.environment == 'self-hosted' && steps.java-local.outputs.hit != 'true'
+        continue-on-error: true
+        run: |
+          root="$HOME/Library/Caches/NyxianBuild/java"; mkdir -p "$root"
+          cp -c Shared/java-ios.zip "$root/.tmp-$$.zip" 2>/dev/null || cp Shared/java-ios.zip "$root/.tmp-$$.zip"
+          mv "$root/.tmp-$$.zip" "$root/java-ios-minijvm-${{ hashFiles('tools/fork/build_java_runtime.sh', 'tools/fork/java_launcher.c') }}.zip"
+          ls -1t "$root"/*.zip | tail -n +3 | while read -r old; do rm -f "$old"; done
+
       - name: Save Java runtime cache
-        if: steps.java-cache.outputs.cache-hit != 'true'
+        if: steps.java-local.outputs.hit != 'true' && steps.java-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: Shared/java-ios.zip
           key: java-ios-minijvm-${{ hashFiles('tools/fork/build_java_runtime.sh', 'tools/fork/java_launcher.c') }}
 
       - name: Back up the Java runtime (once per version)
+        if: steps.java-local.outputs.hit != 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.SDK_REPO_TOKEN }}
