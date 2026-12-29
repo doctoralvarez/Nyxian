@@ -21,8 +21,11 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.68.0
+ Fork doctoralvarez/Nyxian — version 1.69.0
  Changelog:
+  - 1.69.0 (2026-12-28 19:10 America/Mazatlan): projects list › sort button (arrows): Manual (drag), Name A-Z / Z-A,
+    Size largest / smallest first, Modified newest / oldest first (ForkProjectSort). Dragging a project while
+    another order is chosen switches back to Manual.
   - 1.68.0 (2026-12-28 15:30 America/Mazatlan): project menu › "Check On-Device Icon Compiler": lists the CoreUI
     classes and methods that write Assets.car on this iPad (ForkCoreUIProbe), first step to compile icons
     without the Mac.
@@ -425,6 +428,8 @@ import Network
     /* fork: what the next document picker result is for */
     var forkPickPurpose: ForkProjectPicker.Purpose = .importProject
     var projectsList: [String:[NXProject]] = [:]
+    /* fork 1.69: the sort button, to refresh its checkmark */
+    var forkSortItem: UIBarButtonItem? = nil
     
     @objc init() {
         super.init(style: .insetGrouped)
@@ -446,9 +451,20 @@ import Network
         for (key, list) in buckets {
             buckets[key] = ForkManualOrder.ordered(list, id: "projects:" + key) { $0.url.lastPathComponent }
         }
+        /* fork 1.69: name, size or date order (ForkProjectSort); Manual keeps the dragged order */
+        let order = ForkProjectSort.current
+        for (key, list) in buckets {
+            buckets[key] = order.sorted(list)
+        }
         
         self.projectsList = buckets
         self.tableView.reloadData()
+        if order.needsMeasure {
+            let urls: [URL] = buckets.values.flatMap { $0 }.map { $0.url as URL }
+            ForkProjectSort.measureAll(urls) { [weak self] in
+                self?.forkApplyProjectSort()
+            }
+        }
         ForkFilesApp.writeProjectIndex(rawProjectsList.values.flatMap { $0 })
     }
     
@@ -548,7 +564,11 @@ import Network
         /* fork 1.58.0: a menu: newest zip of your zips folder, Choose Zip…, the folder */
         let appZipItem = UIBarButtonItem(image: UIImage(systemName: "shippingbox.and.arrow.backward"), menu: forkAppZipMenu())
         appZipItem.accessibilityLabel = "Import App from Zip"
-        self.navigationItem.setRightBarButtonItems([createItem, importItem, appZipItem, pythonItem], animated: false)
+        /* fork 1.69: sort the projects (name, size, date, or Manual) */
+        let sortItem = UIBarButtonItem(image: UIImage(systemName: "arrow.up.arrow.down"), menu: forkProjectSortMenu())
+        sortItem.accessibilityLabel = "Sort Projects"
+        forkSortItem = sortItem
+        self.navigationItem.setRightBarButtonItems([createItem, importItem, appZipItem, pythonItem, sortItem], animated: false)
         
         /* fork: hold ⌘ for the shortcut list; editor font size 20 by default */
         KeyboardShortcutsHUD.shared.start()
@@ -12351,6 +12371,34 @@ extension ContentViewController: UITableViewDragDelegate, UITableViewDropDelegat
         list.insert(moved, at: min(destinationIndexPath.row, list.count))
         projectsList[key] = list
         ForkManualOrder.save(list.map { $0.url.lastPathComponent }, for: "projects:" + key)
+        /* fork 1.69: a drag means the order you want: Manual from now on, starting from what is shown */
+        if ForkProjectSort.current != .manual {
+            for (otherKey, otherList) in projectsList where otherKey != key {
+                ForkManualOrder.save(otherList.map { $0.url.lastPathComponent }, for: "projects:" + otherKey)
+            }
+            ForkProjectSort.current = .manual
+            forkSortItem?.menu = forkProjectSortMenu()
+        }
+    }
+
+    /// fork 1.69: the sort button's menu
+    func forkProjectSortMenu() -> UIMenu {
+        return ForkProjectSort.menu { [weak self] option in
+            guard let self else { return }
+            ForkProjectSort.current = option
+            self.forkSortItem?.menu = self.forkProjectSortMenu()
+            self.reloadProjectsFromDisk()
+        }
+    }
+
+    /// fork 1.69: sorts what is shown again (sizes and dates arrived), without reading the disk
+    func forkApplyProjectSort() {
+        let order = ForkProjectSort.current
+        guard order != .manual else { return }
+        for (key, list) in projectsList {
+            projectsList[key] = order.sorted(list)
+        }
+        tableView.reloadData()
     }
 }
 

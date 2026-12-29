@@ -13,6 +13,13 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+## 2.34.0 — 2026-12-28 19:10 (America/Mazatlan)
+
+- Projects list › sort button (two arrows, top right): Manual (the order you
+  drag), Name A-Z / Z-A, Size largest / smallest first, Modified newest /
+  oldest first. Size and date count every file inside the project; dragging a
+  project switches back to Manual.
+
 ## 2.33.1 — 2026-12-28 18:10 (America/Mazatlan)
 
 - "Check On-Device Icon Compiler" no longer crashes: it reads only CoreUI's
