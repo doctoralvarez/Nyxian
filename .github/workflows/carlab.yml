@@ -12,13 +12,19 @@ jobs:
     runs-on: [self-hosted, nyxian]
     timeout-minutes: 30
     steps:
+      # the first run left Nyxian's own checkout sparse: undo it, so Nyxian's builds see every file
+      - name: Undo a sparse checkout left here
+        run: git -C "$GITHUB_WORKSPACE" sparse-checkout disable 2>/dev/null || true
       - uses: actions/checkout@v4
         with:
+          path: carlab-src
+          sparse-checkout-cone-mode: false
           sparse-checkout: |
             Nyxian/UI/ForkCarWriter.h
             Nyxian/UI/ForkCarWriter.m
             tools/fork/carlab
       - name: Build carlab, compile icons, compare
+        working-directory: carlab-src
         env:
           GH_TOKEN: ${{ secrets.SDK_REPO_TOKEN }}
         run: |
