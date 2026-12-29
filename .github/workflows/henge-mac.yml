@@ -1,4 +1,5 @@
-# henge-mac.yml 1.0.0 (2026-12-28 18:30 America/Mazatlan)
+# henge-mac.yml 1.1.0 (2026-12-28 19:06 America/Mazatlan)
+# 1.1.0: Henge.ipa and Henge.tipa are taken off the Mac's Desktop at the end (they are already uploaded).
 # Builds the doctoralvarez/Henge fork on your own Mac: the runner registered in THIS repo (self-hosted, nyxian),
 # since the Henge repo has no runner of its own. Same steps as Henge's build-henge.yml (own-mac), never publishes;
 # the IPA goes to nyxian-sdk, release "ipa". ccache and Xcode's compilation cache stay on the Mac between builds.
@@ -203,3 +204,7 @@ jobs:
           cp "$HOME/Desktop/Henge.ipa" "$RUNNER_TEMP/$N"
           gh release upload ipa "$RUNNER_TEMP/$N" -R doctoralvarez/nyxian-sdk --clobber
           echo "https://github.com/doctoralvarez/nyxian-sdk/releases/download/ipa/$N"
+
+      - name: Clean the Desktop (Henge.ipa and Henge.tipa are uploaded)
+        if: always()
+        run: rm -f "$HOME/Desktop/Henge.ipa" "$HOME/Desktop/Henge.tipa"
