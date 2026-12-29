@@ -1,5 +1,9 @@
-# fork doctoralvarez/Nyxian — version 1.5.0 (2026-12-20 17:50 America/Mazatlan)
+# fork doctoralvarez/Nyxian — version 1.6.0 (2026-12-28 23:55 America/Mazatlan)
 # Changelog:
+#  - 1.6.0 (2026-12-28 23:55 America/Mazatlan): "Pick a working Python": on your Mac python3 crashed at once
+#    (Segmentation fault 11) and the job died before Xcode ran, shown in Nyxian as "Mac lost". Each python3
+#    found (Homebrew, Xcode's /usr/bin, python.org) is tried with the modules the job uses and the first that
+#    works goes first in PATH for the rest of the job; if none works it stops with a clear message.
 #  - 1.5.0 (2026-12-20 17:50 America/Mazatlan): before archiving, the app's iOS deployment target is compared
 #    with the iOS SDK of the Xcode on that Mac. If the Mac's Xcode is too old (e.g. Xcode 26.6 for an iOS 27
 #    app), it stops at once with a clear message instead of failing later with compiler errors.
@@ -60,6 +64,25 @@ jobs:
         run: |
           echo "started=1" >> "$GITHUB_OUTPUT"
           echo "Runner: $RUNNER_NAME ($RUNNER_ENVIRONMENT)"
+
+      - name: Pick a working Python
+        # fork: a python3 that crashes (seen: Segmentation fault 11 on your Mac) is skipped. Needs proper testing.
+        run: |
+          shim="$RUNNER_TEMP/py-shim"; mkdir -p "$shim"
+          cands="$(which -a python3 2>/dev/null) /opt/homebrew/bin/python3 /usr/local/bin/python3 /usr/bin/python3 $(ls -d /opt/homebrew/bin/python3.[0-9]* /Library/Frameworks/Python.framework/Versions/*/bin/python3 2>/dev/null)"
+          ok=""
+          for p in $cands; do
+            [ -x "$p" ] || continue
+            if "$p" -c 'import json, re, os, sys, plistlib, subprocess, hashlib, urllib.request; print("ok")' >/dev/null 2>&1; then ok="$p"; break; fi
+            echo "::warning::$p does not work here, skipped"
+          done
+          if [ -z "$ok" ]; then
+            echo "::error::No python3 works on this Mac (all crash). Reinstall it: brew reinstall python, or xcode-select --install"
+            exit 1
+          fi
+          ln -sf "$ok" "$shim/python3"; ln -sf "$ok" "$shim/python"
+          echo "$shim" >> "$GITHUB_PATH"
+          echo "Python: $ok ($("$ok" -V 2>&1))"
 
       - name: Free disk space (your Mac)
         # fork: below 30 GB free (variable NYXIAN_MIN_FREE_GB changes it) it removes, oldest first, only what
