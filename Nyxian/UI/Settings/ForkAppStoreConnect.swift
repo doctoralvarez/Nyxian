@@ -21,8 +21,11 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.17.1
+ Fork doctoralvarez/Nyxian — version 1.17.2
  Changelog:
+  - 1.17.2 (2026-12-29 16:30 America/Mazatlan): Refresh State no longer crashes when the Mac's answer
+    arrives: the rows of the state section now use the count the table was given (the Cancel row disappeared
+    between the count and the drawing, so a message row pointed past the end of the list). Needs proper testing.
   - 1.17.1 (2026-12-27 18:24 America/Mazatlan): the asset-catalog release is made on the storage repository's
     default branch (target_commitish named a branch of the Nyxian repository that nyxian-sdk does not have:
     GitHub 422 Validation Failed).
@@ -1165,9 +1168,17 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
         case sIcon: return max(icons.count, 1)
         case sXcode: return 1 + max(xcodeApps.count, 1)
         case sUpload: return 2
-        default: return 2 + cancelRows + statusMessages.count
+        default:
+            /* 1.17.2: the rows are drawn with this same count, even if the upload ends meanwhile */
+            shownCancelRows = cancelRows
+            shownMessages = statusMessages
+            return 2 + shownCancelRows + shownMessages.count
         }
     }
+
+    /// 1.17.2: what the table was last told (cancelRows changes by itself when the Mac's answer arrives)
+    private var shownCancelRows: Int = 0
+    private var shownMessages: [String] = []
 
     /// 1.7.0: one row (Cancel This Upload) while an upload sent to Xcode is on its way
     /* 1.16.0: also while an upload is still in Preflight (before it reaches GitHub) */
@@ -1319,13 +1330,14 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
                 /* 1.6.0: also an upload sent to Xcode (still on its way, or waiting for Apple) */
                 return actionCell("Refresh State", symbol: "arrow.clockwise",
                                   enabled: lastUploadID != nil || ForkXcodeOnMac.pending != nil || savedXcodeStatus != nil)
-            case 2 where cancelRows == 1:
+            case 2 where shownCancelRows == 1:
                 let cell = actionCell("Cancel This Upload", symbol: "xmark.octagon", enabled: true)
                 cell.textLabel?.textColor = .systemRed
                 return cell
             default:
                 let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                cell.textLabel?.text = statusMessages[row - 2 - cancelRows]
+                let index = row - 2 - shownCancelRows
+                cell.textLabel?.text = shownMessages.indices.contains(index) ? shownMessages[index] : ""
                 cell.textLabel?.numberOfLines = 0
                 cell.textLabel?.font = .preferredFont(forTextStyle: .footnote)
                 cell.selectionStyle = .none
@@ -1367,7 +1379,7 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
             if let p = Self.preflighting, ForkXcodeOnMac.pending?.bundleID != p.bundleID {
                 if row == 1 {
                     setStatus("\(p.stage) (working…)", follow: true)
-                } else if row == 2, cancelRows == 1 {
+                } else if row == 2, shownCancelRows == 1 {
                     Self.inFlight[p.bundleID] = nil
                     Self.stage = nil
                     busy = false
@@ -1375,7 +1387,7 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
                 }
                 return
             }
-            if row == 2, cancelRows == 1, let job = ForkXcodeOnMac.pending {
+            if row == 2, shownCancelRows == 1, let job = ForkXcodeOnMac.pending {
                 confirmCancel(job)
                 return
             }

@@ -13,6 +13,11 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+## 2.36.1 — 2026-12-29 16:30 (America/Mazatlan)
+
+- Settings › App Store Connect › Refresh State no longer closes Nyxian when
+  the Mac's answer arrives (after a good upload, as with EZStats).
+
 ## 2.36.0 — 2026-12-29 10:55 (America/Mazatlan)
 
 - Projects list: the title "Projects" uses its own row under the top buttons
