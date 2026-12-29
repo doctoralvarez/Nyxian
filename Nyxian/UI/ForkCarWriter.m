@@ -14,6 +14,8 @@ typedef struct { uint16_t identifier; uint16_t value; } ForkKeyToken;
 - (id)initWithPath:(NSString *)path;
 - (id)initWithPath:(NSString *)path forWriting:(BOOL)writing;
 - (NSArray *)allAssetKeys;
+- (const ForkKeyToken *)keyList;
+- (void)setDeploymentPlatformVersion:(NSString *)v;
 - (NSData *)assetForKey:(NSData *)key;
 - (NSData *)keyFormatData;
 - (unsigned int)storageVersion;
@@ -57,6 +59,7 @@ typedef struct { uint16_t identifier; uint16_t value; } ForkKeyToken;
 - (id)imageWithName:(NSString *)name scaleFactor:(double)scale;
 - (NSArray *)imagesWithName:(NSString *)name;
 - (CGImageRef)image;
+- (id)iconImageWithName:(NSString *)name scaleFactor:(double)scale displayGamut:(unsigned long long)gamut layoutDirection:(long long)dir desiredSize:(CGSize)size;
 @end
 
 // The fixed part of a CSI rendition (the encoding CoreUI reports for _csiheader)
@@ -109,6 +112,31 @@ static const uint32_t kForkARGB = 0x41524742; /* 'ARGB' */
     return s;
 }
 
+/// The attributes of the store's key format, in order
++ (NSArray<NSNumber *> *)attributesOf:(id)store {
+    NSMutableArray *attrs = [NSMutableArray array];
+    NSData *fmt = [store keyFormatData];
+    if (fmt.length >= 12) {
+        const uint32_t *w = fmt.bytes;
+        for (uint32_t i = 0; i < w[2] && 12 + 4 * (i + 1) <= fmt.length; i++) [attrs addObject:@(w[3 + i])];
+    }
+    return attrs;
+}
+
+/// The bytes the store files a rendition under: one 16-bit value per key-format attribute (allAssetKeys gives
+/// CUIRenditionKey objects, assetForKey: and setAsset:forKey: take these bytes)
++ (NSData *)keyData:(id)key attributes:(NSArray<NSNumber *> *)attrs {
+    if ([key isKindOfClass:[NSData class]]) return key;
+    NSMutableData *d = [NSMutableData dataWithLength:attrs.count * 2];
+    uint16_t *out = d.mutableBytes;
+    const ForkKeyToken *t = [key keyList];
+    for (; t && t->identifier; t++) {
+        NSUInteger i = [attrs indexOfObject:@(t->identifier)];
+        if (i != NSNotFound) out[i] = t->value;
+    }
+    return d;
+}
+
 + (NSString *)reportForCarAtPath:(NSString *)path {
     NSMutableArray<NSString *> *l = [NSMutableArray array];
     if (![self loadCoreUI]) return @"CoreUI not found";
@@ -139,7 +167,8 @@ static const uint32_t kForkARGB = 0x41524742; /* 'ARGB' */
         @try { [l addObject:[NSString stringWithFormat:@"allRenditionNames %@", [store allRenditionNames]]]; } @catch (id e) {}
         NSArray *keys = [store allAssetKeys];
         [l addObject:[NSString stringWithFormat:@"%lu keys", (unsigned long)keys.count]];
-        for (NSData *key in keys) {
+        for (id keyObject in keys) {
+            NSData *key = [self keyData:keyObject attributes:attrs];
             NSMutableArray *vals = [NSMutableArray array];
             const uint16_t *k = key.bytes;
             for (NSUInteger i = 0; i < key.length / 2; i++) {
@@ -204,8 +233,10 @@ static const uint32_t kForkARGB = 0x41524742; /* 'ARGB' */
         id store = [[self make:@"CUIMutableCommonAssetStorage"] initWithPath:outPath];
         if (!store) return @"CUIMutableCommonAssetStorage could not open the copy.";
         NSArray *keys = [[store allAssetKeys] copy];
+        NSArray *attrs = [self attributesOf:store];
         NSUInteger replaced = 0;
-        for (NSData *key in keys) {
+        for (id keyObject in keys) {
+            NSData *key = [self keyData:keyObject attributes:attrs];
             NSData *old = [store assetForKey:key];
             NSData *fresh = [self csiFor:icon like:old log:log];
             if (!fresh) continue;
@@ -222,6 +253,19 @@ static const uint32_t kForkARGB = 0x41524742; /* 'ARGB' */
     return nil;
 }
 
+/// The color at a corner and at the center, to tell which picture came back
++ (NSString *)colorsOf:(CGImageRef)img {
+    uint8_t px[16 * 16 * 4] = {0};
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGContextRef c = CGBitmapContextCreate(px, 16, 16, 8, 64, cs, kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(cs);
+    if (!c) return @"";
+    CGContextDrawImage(c, CGRectMake(0, 0, 16, 16), img);
+    CGContextRelease(c);
+    const uint8_t *a = &px[(1 * 16 + 1) * 4], *m = &px[(8 * 16 + 8) * 4];
+    return [NSString stringWithFormat:@"corner rgb(%u,%u,%u) center rgb(%u,%u,%u)", a[0], a[1], a[2], m[0], m[1], m[2]];
+}
+
 + (NSString *)verifyCarAtPath:(NSString *)path imageName:(NSString *)name {
     if (![self loadCoreUI]) return @"CoreUI not found";
     NSMutableArray<NSString *> *l = [NSMutableArray array];
@@ -231,14 +275,24 @@ static const uint32_t kForkARGB = 0x41524742; /* 'ARGB' */
         if (!catalog) return [NSString stringWithFormat:@"CUICatalog could not open it: %@", err.localizedDescription ?: @"?"];
         [l addObject:[NSString stringWithFormat:@"names %@", [[catalog allImageNames] componentsJoinedByString:@", "]]];
         for (id named in [catalog imagesWithName:name]) {
+            if (![named respondsToSelector:@selector(image)]) { [l addObject:[NSString stringWithFormat:@"%@: %@", name, NSStringFromClass([named class])]]; continue; }
             CGImageRef img = [named image];
             double sc = ((double (*)(id, SEL))objc_msgSend)(named, NSSelectorFromString(@"scale"));
             [l addObject:[NSString stringWithFormat:@"%@ @%.0fx -> %zux%zu", name, sc,
                           img ? CGImageGetWidth(img) : 0, img ? CGImageGetHeight(img) : 0]];
         }
+        double sizes[] = { 60, 76, 1024 };
+        for (int i = 0; i < 3; i++) {
+            id named = [catalog iconImageWithName:name scaleFactor:(sizes[i] < 1000 ? 2 : 1) displayGamut:0 layoutDirection:0
+                                      desiredSize:CGSizeMake(sizes[i], sizes[i])];
+            CGImageRef img = [named respondsToSelector:@selector(image)] ? [named image] : NULL;
+            [l addObject:[NSString stringWithFormat:@"iconImageWithName %@ %.0fpt: %@ %@", name, sizes[i],
+                          img ? [NSString stringWithFormat:@"%zux%zu", CGImageGetWidth(img), CGImageGetHeight(img)] : @"none",
+                          img ? [self colorsOf:img] : @""]];
+        }
         for (int s = 1; s <= 3; s++) {
             id named = [catalog imageWithName:name scaleFactor:s];
-            CGImageRef img = named ? [named image] : NULL;
+            CGImageRef img = [named respondsToSelector:@selector(image)] ? [named image] : NULL;
             [l addObject:[NSString stringWithFormat:@"imageWithName %@ scale %d: %@", name, s,
                           img ? [NSString stringWithFormat:@"%zux%zu", CGImageGetWidth(img), CGImageGetHeight(img)] : @"none"]];
         }
