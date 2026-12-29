@@ -5,6 +5,7 @@
 
 #import "ForkCarWriter.h"
 #import <dlfcn.h>
+#import <objc/message.h>
 
 typedef struct { uint16_t identifier; uint16_t value; } ForkKeyToken;
 
@@ -56,8 +57,6 @@ typedef struct { uint16_t identifier; uint16_t value; } ForkKeyToken;
 - (id)imageWithName:(NSString *)name scaleFactor:(double)scale;
 - (NSArray *)imagesWithName:(NSString *)name;
 - (CGImageRef)image;
-- (double)scale;
-- (CGSize)size;
 @end
 
 // The fixed part of a CSI rendition (the encoding CoreUI reports for _csiheader)
@@ -233,7 +232,8 @@ static const uint32_t kForkARGB = 0x41524742; /* 'ARGB' */
         [l addObject:[NSString stringWithFormat:@"names %@", [[catalog allImageNames] componentsJoinedByString:@", "]]];
         for (id named in [catalog imagesWithName:name]) {
             CGImageRef img = [named image];
-            [l addObject:[NSString stringWithFormat:@"%@ @%.0fx -> %zux%zu", name, [named scale],
+            double sc = ((double (*)(id, SEL))objc_msgSend)(named, NSSelectorFromString(@"scale"));
+            [l addObject:[NSString stringWithFormat:@"%@ @%.0fx -> %zux%zu", name, sc,
                           img ? CGImageGetWidth(img) : 0, img ? CGImageGetHeight(img) : 0]];
         }
         for (int s = 1; s <= 3; s++) {

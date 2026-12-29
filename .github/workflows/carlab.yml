@@ -39,6 +39,7 @@ jobs:
             cp "$out/$color.png" "$x/AppIcon.appiconset/AppIcon.png"
             printf '{ "info" : { "author" : "xcode", "version" : 1 } }\n' > "$x/Contents.json"
             printf '{ "images" : [ { "filename" : "AppIcon.png", "idiom" : "universal", "platform" : "ios", "size" : "1024x1024" } ], "info" : { "author" : "xcode", "version" : 1 } }\n' > "$x/AppIcon.appiconset/Contents.json"
+            mkdir -p "$out/actool-$color"
             xcrun actool "$x" --compile "$out/actool-$color" --platform iphoneos --minimum-deployment-target 17.0 \
               --app-icon AppIcon --target-device iphone --target-device ipad \
               --output-partial-info-plist "$out/actool-$color/partial.plist" \
@@ -46,6 +47,9 @@ jobs:
             mkdir -p "$out/actool-$color"
           done
           ls -la "$out/actool-red" | tee "$out/ls.txt"
+          # the icons actool compiled before for your projects (minimum iOS 27), to compare too
+          mkdir -p "$out/cached"; for z in $(ls -t ~/Library/Caches/NyxianBuild/appicon/*.zip 2>/dev/null | head -1); do (cd "$out/cached" && unzip -qo "$z"); done
+          [ -f "$out/cached/Assets.car" ] && "$out/carlab" report "$out/cached/Assets.car" > "$out/report-cached.txt" 2>&1 || true
           car="$out/actool-red/Assets.car"
           "$out/carlab" report "$car" > "$out/report-actool.txt" 2>&1 || true
           xcrun --sdk iphoneos assetutil --info "$car" > "$out/assetutil-actool.json" 2>&1 || true
@@ -56,5 +60,5 @@ jobs:
           "$out/carlab" verify "$out/mine.car" AppIcon > "$out/verify-mine.txt" 2>&1 || true
           # the app icon PNGs read back from mine.car, to look at
           ls ~/Library/Caches/NyxianBuild/appicon 2>/dev/null | head > "$out/cached-appicons.txt" || true
-          (cd "$out" && rm -f carlab && zip -qr "$RUNNER_TEMP/carlab-${{ github.run_number }}.zip" .)
+          (cd "$out" && rm -f carlab && rm -rf xc-red && zip -qr "$RUNNER_TEMP/carlab-${{ github.run_number }}.zip" .)
           gh release upload files "$RUNNER_TEMP/carlab-${{ github.run_number }}.zip" -R doctoralvarez/nyxian-sdk --clobber
