@@ -286,8 +286,28 @@ jobs:
           # fork: a backup built with another Xcode is good enough (same sources and Makefiles)
           echo "like=llvm-${RUNNER_OS}-${LLVM_SHA}-*-${MAKE_HASH}.tar.gz" >> "$GITHUB_OUTPUT"
 
+      # fork 2026-12-29: the toolchain is kept on your Mac itself (~/Library/Caches/NyxianBuild), so a build
+      # there does not download it again (a stalled download, or no internet, made builds fail). Needs proper testing.
+      - name: LLVM toolchain kept on your Mac
+        id: llvm-local
+        if: runner.environment == 'self-hosted'
+        continue-on-error: true
+        run: |
+          d="$HOME/Library/Caches/NyxianBuild/llvm/${{ steps.llvm-key.outputs.key }}"
+          if [ -f "$d/.complete" ] && [ -d "$d/CoreCompilerSupportLibs" ]; then
+            mkdir -p Frameworks/CoreCompiler
+            rm -rf Frameworks/CoreCompiler/CoreCompilerSupportLibs
+            cp -cR "$d/CoreCompilerSupportLibs" Frameworks/CoreCompiler/ 2>/dev/null || cp -R "$d/CoreCompilerSupportLibs" Frameworks/CoreCompiler/
+            touch "$d/.complete" "$d"
+            echo "hit=true" >> "$GITHUB_OUTPUT"
+            echo "LLVM toolchain from this Mac: $d"
+          else
+            echo "Not on this Mac yet: $d"
+          fi
+
       - name: Restore LLVM toolchain cache
         id: llvm-cache
+        if: steps.llvm-local.outputs.hit != 'true'
         uses: actions/cache/restore@v4
         with:
           path: Frameworks/CoreCompiler/CoreCompilerSupportLibs
@@ -296,7 +316,7 @@ jobs:
       # fork: GitHub drops caches unused for 7 days; then the toolchain comes from the backup
       - name: Restore LLVM toolchain from the backup (cache miss)
         id: llvm-backup
-        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        if: steps.llvm-local.outputs.hit != 'true' && steps.llvm-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.SDK_REPO_TOKEN }}
@@ -306,13 +326,29 @@ jobs:
           test -d Frameworks/CoreCompiler/CoreCompilerSupportLibs
 
       - name: Build LLVM toolchain (cache miss)
-        if: steps.llvm-cache.outputs.cache-hit != 'true' && steps.llvm-backup.outcome != 'success'
+        if: steps.llvm-local.outputs.hit != 'true' && steps.llvm-cache.outputs.cache-hit != 'true' && steps.llvm-backup.outcome != 'success'
         timeout-minutes: 1200
         run: |
           set -e
           make Frameworks/CoreCompiler/CoreCompilerSupportLibs
 
+      - name: Keep the LLVM toolchain on your Mac
+        if: runner.environment == 'self-hosted' && steps.llvm-local.outputs.hit != 'true'
+        continue-on-error: true
+        run: |
+          root="$HOME/Library/Caches/NyxianBuild/llvm"
+          d="$root/${{ steps.llvm-key.outputs.key }}"
+          mkdir -p "$root"
+          tmp="$d.tmp-$$"; rm -rf "$tmp"; mkdir -p "$tmp"
+          cp -cR Frameworks/CoreCompiler/CoreCompilerSupportLibs "$tmp/" 2>/dev/null || cp -R Frameworks/CoreCompiler/CoreCompilerSupportLibs "$tmp/"
+          touch "$tmp/.complete"
+          rm -rf "$d"; mv "$tmp" "$d"
+          # keep the 2 newest keys
+          ls -1t "$root" | grep -v '\.tmp-' | tail -n +3 | while read -r old; do rm -rf "$root/$old"; done
+          du -sh "$d" || true
+
       - name: Back up the LLVM toolchain (once per key)
+        if: steps.llvm-local.outputs.hit != 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.SDK_REPO_TOKEN }}
@@ -321,15 +357,32 @@ jobs:
 
       # saved right away, so it is kept even if the app build below fails
       - name: Save LLVM toolchain cache
-        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        if: steps.llvm-local.outputs.hit != 'true' && steps.llvm-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: Frameworks/CoreCompiler/CoreCompilerSupportLibs
           key: ${{ steps.llvm-key.outputs.key }}
 
       # fork: CPython for iOS, packed as Shared/python-ios.zip (cached per version; nyxian_r's code and Rprofile.site count too)
+      # fork 2026-12-29: the packed Python runtime is kept on your Mac too. Needs proper testing.
+      - name: Python runtime kept on your Mac
+        id: python-local
+        if: runner.environment == 'self-hosted'
+        continue-on-error: true
+        run: |
+          f="$HOME/Library/Caches/NyxianBuild/python/python-ios-3.14-b14-${{ hashFiles('tools/fork/build_python_runtime.sh', 'tools/fork/python_launcher.c', 'tools/fork/ios-r/nyxian_r/*.py', 'tools/fork/ios-r/Rprofile.site') }}.zip"
+          if [ -s "$f" ] && unzip -tqq "$f" >/dev/null 2>&1; then
+            cp -c "$f" Shared/python-ios.zip 2>/dev/null || cp "$f" Shared/python-ios.zip
+            touch "$f"
+            echo "hit=true" >> "$GITHUB_OUTPUT"
+            echo "Python runtime from this Mac: $f"
+          else
+            echo "Not on this Mac yet: $f"
+          fi
+
       - name: Restore Python runtime cache
         id: python-cache
+        if: steps.python-local.outputs.hit != 'true'
         uses: actions/cache/restore@v4
         with:
           path: Shared/python-ios.zip
@@ -337,7 +390,7 @@ jobs:
 
       - name: Restore Python runtime from the backup (cache miss)
         id: python-backup
-        if: steps.python-cache.outputs.cache-hit != 'true'
+        if: steps.python-local.outputs.hit != 'true' && steps.python-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.SDK_REPO_TOKEN }}
@@ -347,21 +400,32 @@ jobs:
           mv "$name" Shared/python-ios.zip
 
       - name: Pack Python runtime (cache miss)
-        if: steps.python-cache.outputs.cache-hit != 'true' && steps.python-backup.outcome != 'success'
+        if: steps.python-local.outputs.hit != 'true' && steps.python-cache.outputs.cache-hit != 'true' && steps.python-backup.outcome != 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           ./tools/fork/build_python_runtime.sh
 
+      - name: Keep the Python runtime on your Mac
+        if: runner.environment == 'self-hosted' && steps.python-local.outputs.hit != 'true'
+        continue-on-error: true
+        run: |
+          root="$HOME/Library/Caches/NyxianBuild/python"
+          mkdir -p "$root"
+          cp -c Shared/python-ios.zip "$root/.tmp-$$.zip" 2>/dev/null || cp Shared/python-ios.zip "$root/.tmp-$$.zip"
+          mv "$root/.tmp-$$.zip" "$root/python-ios-3.14-b14-${{ hashFiles('tools/fork/build_python_runtime.sh', 'tools/fork/python_launcher.c', 'tools/fork/ios-r/nyxian_r/*.py', 'tools/fork/ios-r/Rprofile.site') }}.zip"
+          ls -1t "$root"/*.zip | tail -n +3 | while read -r old; do rm -f "$old"; done
+
       - name: Save Python runtime cache
-        if: steps.python-cache.outputs.cache-hit != 'true'
+        if: steps.python-local.outputs.hit != 'true' && steps.python-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: Shared/python-ios.zip
           key: python-ios-3.14-b14-${{ hashFiles('tools/fork/build_python_runtime.sh', 'tools/fork/python_launcher.c', 'tools/fork/ios-r/nyxian_r/*.py', 'tools/fork/ios-r/Rprofile.site') }}
 
       - name: Back up the Python runtime (once per version)
+        if: steps.python-local.outputs.hit != 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.SDK_REPO_TOKEN }}
