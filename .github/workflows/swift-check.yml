@@ -1,0 +1,46 @@
+# swift-check.yml 1.0.0 (2026-12-28 22:50 America/Mazatlan): type-checks the Swift of an app kept in the private
+# nyxian-sdk repo (a branch with an app folder and, optionally, its widget folder) against the iOS SDK on your Mac,
+# so an app is known to compile before it goes to Nyxian. Output: the compiler's messages in the job log.
+name: Swift check (your Mac)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "nyxian-sdk branch"
+        default: "myhenge-src"
+        required: true
+      app:
+        description: "App folder"
+        default: "MyHenge"
+        required: true
+      widget:
+        description: "Widget folder (empty for none)"
+        default: "MyHengeWidget"
+        required: false
+
+jobs:
+  check:
+    runs-on: [self-hosted, nyxian]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: doctoralvarez/nyxian-sdk
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.SDK_REPO_TOKEN }}
+          path: swift-check-src
+      - name: Type-check
+        working-directory: swift-check-src
+        run: |
+          if ! xcrun --find swiftc >/dev/null 2>&1; then export DEVELOPER_DIR="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)/Contents/Developer"; fi
+          sdk=$(xcrun --sdk iphoneos --show-sdk-path)
+          status=0
+          echo "== app: ${{ inputs.app }}"
+          xcrun --sdk iphoneos swiftc -typecheck -target arm64-apple-ios18.0 -sdk "$sdk" -swift-version 5 ${{ inputs.app }}/*.swift || status=1
+          if [ -n "${{ inputs.widget }}" ]; then
+            echo "== widget: ${{ inputs.widget }} (without the gallery file)"
+            files=$(ls ${{ inputs.widget }}/*.swift | grep -v GaleriaWidgets.swift)
+            xcrun --sdk iphoneos swiftc -typecheck -target arm64-apple-ios18.0 -sdk "$sdk" -swift-version 5 -parse-as-library $files || status=1
+          fi
+          exit $status
