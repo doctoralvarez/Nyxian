@@ -13,6 +13,14 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+## 2.36.0 — 2026-12-29 10:55 (America/Mazatlan)
+
+- Projects list: the title "Projects" uses its own row under the top buttons
+  (large title), so it is no longer cut on an iPhone held upright.
+- Project menu (hold a project) › "Change Bundle ID…", right after Export
+  .ipa: a window shows the project's current bundle ID to edit; Save keeps
+  the new one (Config/Project.plist), Cancel leaves the old one.
+
 ## 2.35.0 — 2026-12-28 19:55 (America/Mazatlan)
 
 - The app icon's Assets.car is made on this device, no Mac and no actool:

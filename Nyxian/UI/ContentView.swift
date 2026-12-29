@@ -21,8 +21,12 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.70.0
+ Fork doctoralvarez/Nyxian — version 1.71.0
  Changelog:
+  - 1.71.0 (2026-12-29 10:55 America/Mazatlan): projects list › the title uses its own row under the buttons
+    (large title) so it is not cut on an iPhone held upright; project menu › "Change Bundle ID…" right after
+    Export .ipa: a window with the current bundle ID to edit, Save writes it to Config/Project.plist, Cancel
+    keeps the old one.
   - 1.70.0 (2026-12-28 19:55 America/Mazatlan): the app icon's Assets.car is made on this device (ForkOnDeviceIcon,
     CoreUI's writer): Set App Icon tries it first and sends the icon to your Mac only if it fails; project menu ›
     "Compile Icon on This Device".
@@ -479,6 +483,8 @@ import Network
         ForkParallelExportTray.install(in: self)
         self.tableView.register(UITableViewCell.self, forCellReuseIdentifier: "Cell")
         self.title = "Projects"
+        /* fork 1.71: the title gets its own row under the bar buttons (not cut on an iPhone held upright) */
+        self.navigationItem.largeTitleDisplayMode = .always
         /* fork: pull down to read the projects (and their icons) again */
         self.refreshControl = UIRefreshControl()
         self.refreshControl?.addTarget(self, action: #selector(forkRefreshProjects), for: .valueChanged)
@@ -846,6 +852,84 @@ import Network
     // MARK: fork — pull to refresh, select several (two fingers) and act on them
 
     /// fork 1.50: a new name for the project (list, inside it, its app and its .swiftpm)
+    /* fork 1.71: large title only on the projects list; the screens pushed from here keep their small title.
+       Needs proper testing on iPhone and iPad. */
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        navigationController?.navigationBar.prefersLargeTitles = true
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if navigationController?.topViewController !== self {
+            navigationController?.navigationBar.prefersLargeTitles = false
+        }
+    }
+
+    /* fork 1.71: change the project's bundle ID (Config/Project.plist › NXBundleIdentifier) */
+    private func forkPromptBundleID(_ project: NXProject) {
+        let old: String = project.projectConfig.bundleid ?? ""
+        let alert = UIAlertController(
+            title: "Change Bundle ID",
+            message: "Widgets and extensions take it as their prefix on the next export. It must match the App ID at Apple (capital letters count as the same ID).",
+            preferredStyle: .alert)
+        alert.addTextField { field in
+            field.text = old
+            field.placeholder = "com.company.app"
+            field.clearButtonMode = .whileEditing
+            field.autocapitalizationType = .none
+            field.autocorrectionType = .no
+            field.spellCheckingType = .no
+            field.keyboardType = .URL
+            field.returnKeyType = .done
+        }
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Save", style: .default) { [weak self, weak alert] _ in
+            let value: String = (alert?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let self, value != old else { return }
+            guard Self.forkValidBundleID(value) else {
+                NXAlertDiagnosticPresenter.notifyUser(with: .error, withMessage: "\"\(value)\" is not a valid bundle ID (letters, numbers, - and . ; at least two parts). The old one stays.", withDelay: 0.0)
+                return
+            }
+            self.forkSetBundleID(project, from: old, to: value)
+        })
+        present(alert, animated: true)
+    }
+
+    static func forkValidBundleID(_ value: String) -> Bool {
+        let parts: [Substring] = value.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count >= 2, value.count <= 155 else { return false }
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")
+        for part in parts {
+            if part.isEmpty { return false }
+            if !part.unicodeScalars.allSatisfy({ allowed.contains($0) }) { return false }
+        }
+        return true
+    }
+
+    private func forkSetBundleID(_ project: NXProject, from old: String, to value: String) {
+        let plistURL = project.url.appendingPathComponent("Config/Project.plist")
+        guard let data = try? Data(contentsOf: plistURL),
+              var plist = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any] else {
+            NXAlertDiagnosticPresenter.notifyUser(with: .error, withMessage: "Could not read the project's Config/Project.plist", withDelay: 0.0)
+            return
+        }
+        plist["NXBundleIdentifier"] = value
+        /* an explicit CFBundleIdentifier in the project's Info follows too */
+        if var info = plist["NXBundleInfo"] as? [String: Any], let current = info["CFBundleIdentifier"] as? String, current == old {
+            info["CFBundleIdentifier"] = value
+            plist["NXBundleInfo"] = info
+        }
+        guard let output = try? PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0),
+              (try? output.write(to: plistURL, options: .atomic)) != nil else {
+            NXAlertDiagnosticPresenter.notifyUser(with: .error, withMessage: "Could not save the new bundle ID; the old one stays", withDelay: 0.0)
+            return
+        }
+        _ = project.reload()
+        forkRefreshProjects()
+        NXAlertDiagnosticPresenter.notifyUser(with: .note, withMessage: "Bundle ID: \(value)", withDelay: 0.0)
+    }
+
     private func forkPromptRename(_ project: NXProject) {
         let old = project.projectConfig.displayName ?? ""
         let alert = UIAlertController(title: "Rename Project", message: "The new name shows in the list, inside the project and in Swift Playgrounds; the app takes it on its next build.", preferredStyle: .alert)
@@ -1260,6 +1344,12 @@ import Network
                 ForkExportAssistant.present(from: self, project: project)
             }
             
+            /* fork 1.71: change the bundle ID, right after Export .ipa */
+            let changeBundleID: UIAction = UIAction(title: "Change Bundle ID…", image: UIImage(systemName: "character.cursor.ibeam")) { _ in
+                guard let project = self.forkProject(at: indexPath) else { return }
+                self.forkPromptBundleID(project)
+            }
+
             /* fork 1.57.0: Preflight, then Xcode → App Store Connect, without going to Settings */
             let uploadConnect: UIAction = UIAction(title: "Subir a Connect", image: UIImage(systemName: "icloud.and.arrow.up.fill")) { _ in
                 guard let project = self.forkProject(at: indexPath) else { return }
@@ -1320,7 +1410,7 @@ import Network
                 }
             }
             let iconMenu = UIMenu(title: "", options: .displayInline, children: [setIcon, compileIcon, coreUICheck])
-            return UIMenu(children: [exportIPA, uploadConnect, export, exportSwiftPM, updateSwiftPM, iconMenu, rename, showInFiles, item])
+            return UIMenu(children: [exportIPA, changeBundleID, uploadConnect, export, exportSwiftPM, updateSwiftPM, iconMenu, rename, showInFiles, item])
         }
     }
     
