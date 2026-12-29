@@ -1,0 +1,60 @@
+# carlab.yml 1.0.0 (2026-12-28 19:50 America/Mazatlan): tests Nyxian's on-device Assets.car writer (ForkCarWriter)
+# on your Mac, where macOS has the same CoreUI classes: actool compiles a sample icon, ForkCarWriter draws a
+# second icon into a copy of it, and both are compared (assetutil, CoreUI report, CUICatalog read back).
+# The results go to nyxian-sdk, release "files", as carlab-<run>.zip.
+name: Car Lab (your Mac)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  lab:
+    runs-on: [self-hosted, nyxian]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            Nyxian/UI/ForkCarWriter.h
+            Nyxian/UI/ForkCarWriter.m
+            tools/fork/carlab
+      - name: Build carlab, compile icons, compare
+        env:
+          GH_TOKEN: ${{ secrets.SDK_REPO_TOKEN }}
+        run: |
+          set -x
+          out="$RUNNER_TEMP/carlab"; rm -rf "$out"; mkdir -p "$out"
+          if ! xcrun --find actool >/dev/null 2>&1; then
+            newest=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1 || true)
+            export DEVELOPER_DIR="$newest/Contents/Developer"
+          fi
+          xcodebuild -version | head -2 | tee "$out/xcode.txt"
+          sw_vers | tee -a "$out/xcode.txt"
+          clang -fobjc-arc -O1 -Wall -I Nyxian/UI -framework Foundation -framework CoreGraphics -framework ImageIO \
+            Nyxian/UI/ForkCarWriter.m tools/fork/carlab/carlab.m -o "$out/carlab" 2>&1 | tee "$out/build.txt"
+          python3 tools/fork/carlab/make_png.py "$out/red.png" 220 40 40
+          python3 tools/fork/carlab/make_png.py "$out/blue.png" 30 90 230
+          for color in red; do
+            x="$out/xc-$color/Assets.xcassets"; mkdir -p "$x/AppIcon.appiconset"
+            cp "$out/$color.png" "$x/AppIcon.appiconset/AppIcon.png"
+            printf '{ "info" : { "author" : "xcode", "version" : 1 } }\n' > "$x/Contents.json"
+            printf '{ "images" : [ { "filename" : "AppIcon.png", "idiom" : "universal", "platform" : "ios", "size" : "1024x1024" } ], "info" : { "author" : "xcode", "version" : 1 } }\n' > "$x/AppIcon.appiconset/Contents.json"
+            xcrun actool "$x" --compile "$out/actool-$color" --platform iphoneos --minimum-deployment-target 17.0 \
+              --app-icon AppIcon --target-device iphone --target-device ipad \
+              --output-partial-info-plist "$out/actool-$color/partial.plist" \
+              --output-format human-readable-text --notices --warnings --errors > "$out/actool-$color.txt" 2>&1 || true
+            mkdir -p "$out/actool-$color"
+          done
+          ls -la "$out/actool-red" | tee "$out/ls.txt"
+          car="$out/actool-red/Assets.car"
+          "$out/carlab" report "$car" > "$out/report-actool.txt" 2>&1 || true
+          xcrun --sdk iphoneos assetutil --info "$car" > "$out/assetutil-actool.json" 2>&1 || true
+          "$out/carlab" write "$out/blue.png" "$car" "$out/mine.car" > "$out/write.txt" 2>&1 || true
+          "$out/carlab" report "$out/mine.car" > "$out/report-mine.txt" 2>&1 || true
+          xcrun --sdk iphoneos assetutil --info "$out/mine.car" > "$out/assetutil-mine.json" 2>&1 || true
+          "$out/carlab" verify "$car" AppIcon > "$out/verify-actool.txt" 2>&1 || true
+          "$out/carlab" verify "$out/mine.car" AppIcon > "$out/verify-mine.txt" 2>&1 || true
+          # the app icon PNGs read back from mine.car, to look at
+          ls ~/Library/Caches/NyxianBuild/appicon 2>/dev/null | head > "$out/cached-appicons.txt" || true
+          (cd "$out" && rm -f carlab && zip -qr "$RUNNER_TEMP/carlab-${{ github.run_number }}.zip" .)
+          gh release upload files "$RUNNER_TEMP/carlab-${{ github.run_number }}.zip" -R doctoralvarez/nyxian-sdk --clobber

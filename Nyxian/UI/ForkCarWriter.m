@@ -1,0 +1,251 @@
+/*
+ Fork doctoralvarez/Nyxian — ForkCarWriter version 1.0.0 (see ForkCarWriter.h for the changelog)
+ CoreUI has no public header: its classes are found by name and their methods declared below.
+*/
+
+#import "ForkCarWriter.h"
+#import <dlfcn.h>
+
+typedef struct { uint16_t identifier; uint16_t value; } ForkKeyToken;
+
+@interface NSObject (ForkCoreUIPrivate)
+// CUICommonAssetStorage / CUIMutableCommonAssetStorage
+- (id)initWithPath:(NSString *)path;
+- (id)initWithPath:(NSString *)path forWriting:(BOOL)writing;
+- (NSArray *)allAssetKeys;
+- (NSData *)assetForKey:(NSData *)key;
+- (NSData *)keyFormatData;
+- (unsigned int)storageVersion;
+- (unsigned int)schemaVersion;
+- (int)keySemantics;
+- (unsigned int)colorSpaceID;
+- (long long)deploymentPlatform;
+- (NSString *)deploymentPlatformVersion;
+- (NSString *)authoringTool;
+- (const char *)versionString;
+- (const char *)mainVersionString;
+- (unsigned int)distilledInCoreUIVersion;
+- (unsigned int)thinnedWithCoreUIVersion;
+- (unsigned int)renditionCount;
+- (NSArray *)allRenditionNames;
+- (id)renditionNamesWithKeys;
+- (NSData *)catalogGlobalData;
+- (BOOL)setAsset:(NSData *)asset forKey:(NSData *)key;
+- (BOOL)writeToDiskAndCompact:(BOOL)compact;
+- (BOOL)writeToDisk;
+// CSIBitmapWrapper
+- (id)initWithPixelWidth:(unsigned int)w pixelHeight:(unsigned int)h;
+- (CGContextRef)bitmapContext;
+// CSIGenerator
+- (id)initWithCanvasSize:(CGSize)size sliceCount:(unsigned int)count layout:(short)layout;
+- (void)addBitmap:(id)bitmap;
+- (void)addSliceRect:(CGRect)rect;
+- (void)setScaleFactor:(unsigned int)scale;
+- (void)setExifOrientation:(int)o;
+- (void)setColorSpaceID:(short)c;
+- (void)setOpacity:(double)o;
+- (void)setBlendMode:(int)b;
+- (void)setTemplateRenderingMode:(long long)m;
+- (void)setIsFlippable:(BOOL)f;
+- (void)setUtiType:(NSString *)uti;
+- (void)setName:(NSString *)name;
+- (NSData *)CSIRepresentationWithCompression:(BOOL)compress;
+// CUICatalog
+- (id)initWithURL:(NSURL *)url error:(NSError **)error;
+- (NSArray *)allImageNames;
+- (id)imageWithName:(NSString *)name scaleFactor:(double)scale;
+- (NSArray *)imagesWithName:(NSString *)name;
+- (CGImageRef)image;
+- (double)scale;
+- (CGSize)size;
+@end
+
+// The fixed part of a CSI rendition (the encoding CoreUI reports for _csiheader)
+typedef struct __attribute__((packed)) {
+    uint32_t tag, version, flags, width, height, scale, pixelFormat, colorSpace;
+    uint32_t modtime;
+    uint16_t layout, zero;
+    char name[128];
+    uint32_t infoLength;
+    uint32_t bitmapCount;
+} ForkCSIHeader;
+
+static const uint32_t kForkARGB = 0x41524742; /* 'ARGB' */
+
+@implementation ForkCarWriter
+
++ (BOOL)loadCoreUI {
+#if TARGET_OS_OSX
+    const char *paths[] = { "/System/Library/PrivateFrameworks/CoreUI.framework/CoreUI",
+                            "/System/Library/PrivateFrameworks/CoreUI.framework/Versions/A/CoreUI" };
+    for (int i = 0; i < 2; i++) if (dlopen(paths[i], RTLD_NOW)) return YES;
+    return NO;
+#else
+    return dlopen("/System/Library/PrivateFrameworks/CoreUI.framework/CoreUI", RTLD_NOW) != NULL;
+#endif
+}
+
++ (nullable id)make:(NSString *)className {
+    Class c = NSClassFromString(className);
+    return c ? [c alloc] : nil;
+}
+
++ (BOOL)header:(NSData *)csi into:(ForkCSIHeader *)h {
+    if (csi.length < sizeof(ForkCSIHeader)) return NO;
+    memcpy(h, csi.bytes, sizeof(ForkCSIHeader));
+    return YES;
+}
+
++ (NSString *)fourCC:(uint32_t)v {
+    char s[5] = { (char)(v >> 24), (char)(v >> 16), (char)(v >> 8), (char)v, 0 };
+    for (int i = 0; i < 4; i++) if (s[i] < 32 || s[i] > 126) s[i] = '.';
+    return [NSString stringWithUTF8String:s];
+}
+
++ (NSString *)hex:(NSData *)d max:(NSUInteger)max {
+    NSMutableString *s = [NSMutableString string];
+    const uint8_t *b = d.bytes;
+    for (NSUInteger i = 0; i < MIN(d.length, max); i++) [s appendFormat:@"%02x", b[i]];
+    if (d.length > max) [s appendString:@"…"];
+    return s;
+}
+
++ (NSString *)reportForCarAtPath:(NSString *)path {
+    NSMutableArray<NSString *> *l = [NSMutableArray array];
+    if (![self loadCoreUI]) return @"CoreUI not found";
+    id store = [[self make:@"CUICommonAssetStorage"] initWithPath:path];
+    if (!store) return [NSString stringWithFormat:@"CUICommonAssetStorage could not open %@", path];
+    @try {
+        [l addObject:[NSString stringWithFormat:@"file %@ (%llu bytes)", path.lastPathComponent,
+                      [[[NSFileManager defaultManager] attributesOfItemAtPath:path error:nil] fileSize]]];
+        [l addObject:[NSString stringWithFormat:@"storageVersion %u schemaVersion %u keySemantics %d colorSpaceID %u renditionCount %u",
+                      [store storageVersion], [store schemaVersion], [store keySemantics], [store colorSpaceID], [store renditionCount]]];
+        [l addObject:[NSString stringWithFormat:@"deploymentPlatform %lld version %@ authoringTool %@",
+                      [store deploymentPlatform], [store deploymentPlatformVersion], [store authoringTool]]];
+        const char *vs = [store versionString];
+        const char *mv = [store respondsToSelector:@selector(mainVersionString)] ? [store mainVersionString] : NULL;
+        [l addObject:[NSString stringWithFormat:@"versionString %s mainVersionString %s distilled %u thinned %u",
+                      vs ? vs : "-", mv ? mv : "-", [store distilledInCoreUIVersion], [store thinnedWithCoreUIVersion]]];
+        NSData *fmt = [store keyFormatData];
+        NSMutableArray *attrs = [NSMutableArray array];
+        if (fmt.length >= 12) {
+            const uint32_t *w = fmt.bytes;
+            uint32_t n = w[2];
+            for (uint32_t i = 0; i < n && 12 + 4 * (i + 1) <= fmt.length; i++) [attrs addObject:@(w[3 + i])];
+            [l addObject:[NSString stringWithFormat:@"keyFormat tag %@ version %u count %u attributes %@",
+                          [self fourCC:w[0]], w[1], n, [attrs componentsJoinedByString:@","]]];
+        }
+        [l addObject:[NSString stringWithFormat:@"catalogGlobalData %@", [self hex:[store catalogGlobalData] max:64]]];
+        @try { [l addObject:[NSString stringWithFormat:@"renditionNamesWithKeys %@", [store renditionNamesWithKeys]]]; } @catch (id e) {}
+        @try { [l addObject:[NSString stringWithFormat:@"allRenditionNames %@", [store allRenditionNames]]]; } @catch (id e) {}
+        NSArray *keys = [store allAssetKeys];
+        [l addObject:[NSString stringWithFormat:@"%lu keys", (unsigned long)keys.count]];
+        for (NSData *key in keys) {
+            NSMutableArray *vals = [NSMutableArray array];
+            const uint16_t *k = key.bytes;
+            for (NSUInteger i = 0; i < key.length / 2; i++) {
+                NSString *a = i < attrs.count ? [attrs[i] stringValue] : @"?";
+                if (k[i]) [vals addObject:[NSString stringWithFormat:@"%@=%u", a, k[i]]];
+            }
+            NSData *csi = [store assetForKey:key];
+            ForkCSIHeader h;
+            if ([self header:csi into:&h]) {
+                char name[129]; memcpy(name, h.name, 128); name[128] = 0;
+                [l addObject:[NSString stringWithFormat:@"- key [%@] csi %lu bytes tag %@ v%u flags 0x%x %ux%u scale %u fmt %@ colorspace 0x%x layout %u name '%s' info %u bitmaps %u",
+                              [vals componentsJoinedByString:@" "], (unsigned long)csi.length, [self fourCC:h.tag], h.version, h.flags,
+                              h.width, h.height, h.scale, [self fourCC:h.pixelFormat], h.colorSpace, h.layout, name, h.infoLength, h.bitmapCount]];
+                [l addObject:[NSString stringWithFormat:@"  head %@", [self hex:csi max:224]]];
+            } else {
+                [l addObject:[NSString stringWithFormat:@"- key [%@] %lu bytes %@", [vals componentsJoinedByString:@" "],
+                              (unsigned long)csi.length, [self hex:csi max:64]]];
+            }
+        }
+    } @catch (NSException *e) {
+        [l addObject:[NSString stringWithFormat:@"exception %@: %@", e.name, e.reason]];
+    }
+    return [l componentsJoinedByString:@"\n"];
+}
+
++ (nullable NSData *)csiFor:(CGImageRef)icon like:(NSData *)templateCSI log:(NSMutableArray<NSString *> *)log {
+    ForkCSIHeader h;
+    if (![self header:templateCSI into:&h]) return nil;
+    if (h.pixelFormat != kForkARGB || h.width == 0 || h.height == 0) return nil; // not a picture: kept as it is
+    char cname[129]; memcpy(cname, h.name, 128); cname[128] = 0;
+    NSString *name = [NSString stringWithUTF8String:cname] ?: @"";
+    id wrapper = [[self make:@"CSIBitmapWrapper"] initWithPixelWidth:h.width pixelHeight:h.height];
+    CGContextRef ctx = wrapper ? [wrapper bitmapContext] : NULL;
+    if (!ctx) { [log addObject:[NSString stringWithFormat:@"no bitmap for %@", name]]; return nil; }
+    CGContextSetInterpolationQuality(ctx, kCGInterpolationHigh);
+    CGContextClearRect(ctx, CGRectMake(0, 0, h.width, h.height));
+    CGContextDrawImage(ctx, CGRectMake(0, 0, h.width, h.height), icon);
+    id gen = [[self make:@"CSIGenerator"] initWithCanvasSize:CGSizeMake(h.width, h.height) sliceCount:1 layout:(short)h.layout];
+    if (!gen) { [log addObject:@"CSIGenerator missing"]; return nil; }
+    [gen addBitmap:wrapper];
+    [gen addSliceRect:CGRectMake(0, 0, h.width, h.height)];
+    [gen setName:name];
+    [gen setScaleFactor:MAX(1u, h.scale / 100u)];
+    [gen setExifOrientation:1];
+    [gen setColorSpaceID:(short)(h.colorSpace & 0xF)];
+    [gen setOpacity:1.0];
+    [gen setBlendMode:0];
+    NSData *csi = [gen CSIRepresentationWithCompression:YES];
+    [log addObject:[NSString stringWithFormat:@"drew %@ %ux%u @%ux: %lu bytes (template %lu)", name, h.width, h.height,
+                    h.scale / 100u, (unsigned long)csi.length, (unsigned long)templateCSI.length]];
+    return csi;
+}
+
++ (nullable NSString *)writeIcon:(CGImageRef)icon templatePath:(NSString *)templatePath toPath:(NSString *)outPath
+                             log:(NSMutableArray<NSString *> *)log {
+    if (![self loadCoreUI]) return @"CoreUI could not be loaded.";
+    NSFileManager *fm = [NSFileManager defaultManager];
+    [fm removeItemAtPath:outPath error:nil];
+    NSError *err = nil;
+    if (![fm copyItemAtPath:templatePath toPath:outPath error:&err]) return [NSString stringWithFormat:@"copy: %@", err.localizedDescription];
+    @try {
+        id store = [[self make:@"CUIMutableCommonAssetStorage"] initWithPath:outPath];
+        if (!store) return @"CUIMutableCommonAssetStorage could not open the copy.";
+        NSArray *keys = [[store allAssetKeys] copy];
+        NSUInteger replaced = 0;
+        for (NSData *key in keys) {
+            NSData *old = [store assetForKey:key];
+            NSData *fresh = [self csiFor:icon like:old log:log];
+            if (!fresh) continue;
+            if (![store setAsset:fresh forKey:key]) return @"setAsset:forKey: refused a rendition.";
+            replaced++;
+        }
+        if (replaced == 0) return @"The template has no picture to replace.";
+        if (![store writeToDiskAndCompact:YES]) return @"writeToDiskAndCompact: failed.";
+        [log addObject:[NSString stringWithFormat:@"wrote %@: %lu of %lu renditions drawn again", outPath.lastPathComponent,
+                        (unsigned long)replaced, (unsigned long)keys.count]];
+    } @catch (NSException *e) {
+        return [NSString stringWithFormat:@"%@: %@", e.name, e.reason];
+    }
+    return nil;
+}
+
++ (NSString *)verifyCarAtPath:(NSString *)path imageName:(NSString *)name {
+    if (![self loadCoreUI]) return @"CoreUI not found";
+    NSMutableArray<NSString *> *l = [NSMutableArray array];
+    @try {
+        NSError *err = nil;
+        id catalog = [[self make:@"CUICatalog"] initWithURL:[NSURL fileURLWithPath:path] error:&err];
+        if (!catalog) return [NSString stringWithFormat:@"CUICatalog could not open it: %@", err.localizedDescription ?: @"?"];
+        [l addObject:[NSString stringWithFormat:@"names %@", [[catalog allImageNames] componentsJoinedByString:@", "]]];
+        for (id named in [catalog imagesWithName:name]) {
+            CGImageRef img = [named image];
+            [l addObject:[NSString stringWithFormat:@"%@ @%.0fx -> %zux%zu", name, [named scale],
+                          img ? CGImageGetWidth(img) : 0, img ? CGImageGetHeight(img) : 0]];
+        }
+        for (int s = 1; s <= 3; s++) {
+            id named = [catalog imageWithName:name scaleFactor:s];
+            CGImageRef img = named ? [named image] : NULL;
+            [l addObject:[NSString stringWithFormat:@"imageWithName %@ scale %d: %@", name, s,
+                          img ? [NSString stringWithFormat:@"%zux%zu", CGImageGetWidth(img), CGImageGetHeight(img)] : @"none"]];
+        }
+    } @catch (NSException *e) {
+        [l addObject:[NSString stringWithFormat:@"exception %@: %@", e.name, e.reason]];
+    }
+    return [l componentsJoinedByString:@"\n"];
+}
+
+@end
