@@ -25,6 +25,11 @@ NS_ASSUME_NONNULL_BEGIN
                           toPath:(NSString *)outPath
                              log:(NSMutableArray<NSString *> *)log;
 
+/// Compiles the app icon into folder (Config/AssetCatalog): Assets.car from the built-in actool template,
+/// AppIcon60x60@2x.png, AppIcon76x76@2x~ipad.png and partial.plist, as the Mac's actool leaves them.
+/// Returns nil when it worked, otherwise what went wrong.
++ (nullable NSString *)compileAppIcon:(CGImageRef)icon intoFolder:(NSString *)folder log:(NSMutableArray<NSString *> *)log;
+
 /// Opens the .car with CUICatalog (the reader apps use) and reads the named image at each scale. Text report.
 + (NSString *)verifyCarAtPath:(NSString *)path imageName:(NSString *)name;
 

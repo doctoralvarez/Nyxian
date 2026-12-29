@@ -27,6 +27,17 @@ int main(int argc, const char *argv[]) {
             printf("OK\n");
             return 0;
         }
+        if ([cmd isEqualToString:@"compile"] && argc >= 4) {
+            CGImageSourceRef src = CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:@(argv[2])], NULL);
+            CGImageRef img = src ? CGImageSourceCreateImageAtIndex(src, 0, NULL) : NULL;
+            if (!img) { fprintf(stderr, "no image\n"); return 1; }
+            NSMutableArray *log = [NSMutableArray array];
+            NSString *err = [ForkCarWriter compileAppIcon:img intoFolder:@(argv[3]) log:log];
+            printf("%s\n", [log componentsJoinedByString:@"\n"].UTF8String);
+            if (err) { fprintf(stderr, "ERROR: %s\n", err.UTF8String); return 1; }
+            printf("OK\n");
+            return 0;
+        }
         fprintf(stderr, "bad command\n");
         return 2;
     }

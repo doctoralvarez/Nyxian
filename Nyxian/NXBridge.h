@@ -25,6 +25,7 @@
 
 /* Objective-C UI Headers */
 #import <UI/XCodeButton.h>
+#import <UI/ForkCarWriter.h> /* fork 2.35: Assets.car written on the device */
 #import <UI/UIInit/NXUIViewController.h>
 #import <UI/UIInit/NXUITableViewController.h>
 #import <UI/UIInit/NXUITabBarController.h>

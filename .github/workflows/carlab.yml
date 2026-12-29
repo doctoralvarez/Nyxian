@@ -64,7 +64,13 @@ jobs:
           xcrun --sdk iphoneos assetutil --info "$out/mine.car" > "$out/assetutil-mine.json" 2>&1 || true
           "$out/carlab" verify "$car" AppIcon > "$out/verify-actool.txt" 2>&1 || true
           "$out/carlab" verify "$out/mine.car" AppIcon > "$out/verify-mine.txt" 2>&1 || true
-          # the app icon PNGs read back from mine.car, to look at
+          # the whole on-device compile (built-in template, PNGs, partial.plist) on a green icon
+          python3 tools/fork/carlab/make_png.py "$out/green.png" 30 170 60
+          "$out/carlab" compile "$out/green.png" "$out/compiled" > "$out/compile.txt" 2>&1 || true
+          ls -la "$out/compiled" >> "$out/compile.txt" 2>&1 || true
+          xcrun --sdk iphoneos assetutil --info "$out/compiled/Assets.car" > "$out/assetutil-compiled.json" 2>&1 || true
+          sips -g pixelWidth -g pixelHeight -g hasAlpha "$out/compiled/"*.png >> "$out/compile.txt" 2>&1 || true
+          plutil -p "$out/compiled/partial.plist" >> "$out/compile.txt" 2>&1 || true
           ls ~/Library/Caches/NyxianBuild/appicon 2>/dev/null | head > "$out/cached-appicons.txt" || true
           (cd "$out" && rm -f carlab && rm -rf xc-red && zip -qr "$RUNNER_TEMP/carlab-${{ github.run_number }}.zip" .)
           gh release upload files "$RUNNER_TEMP/carlab-${{ github.run_number }}.zip" -R doctoralvarez/nyxian-sdk --clobber
