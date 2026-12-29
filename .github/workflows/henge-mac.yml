@@ -1,4 +1,5 @@
-# henge-mac.yml 1.1.0 (2026-12-28 19:06 America/Mazatlan)
+# henge-mac.yml 1.2.0 (2026-12-28 20:21 America/Mazatlan)
+# 1.2.0: on your runner labelled "henge" (the one meant for Henge), so it does not wait behind Nyxian.
 # 1.1.0: Henge.ipa and Henge.tipa are taken off the Mac's Desktop at the end (they are already uploaded).
 # Builds the doctoralvarez/Henge fork on your own Mac: the runner registered in THIS repo (self-hosted, nyxian),
 # since the Henge repo has no runner of its own. Same steps as Henge's build-henge.yml (own-mac), never publishes;
@@ -34,7 +35,7 @@ jobs:
     # runner, so it's free on public repos; `xcode-27-xlarge` is a paid larger
     # runner. Table: https://github.com/actions/runner-images#available-images
     # own-mac: a Mac of the owner's, registered as a runner of this repo with the label `henge`.
-    runs-on: [self-hosted, nyxian]
+    runs-on: [self-hosted, henge]
     timeout-minutes: 600
 
     steps:
