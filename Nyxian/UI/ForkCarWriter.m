@@ -42,7 +42,6 @@ typedef struct { uint16_t identifier; uint16_t value; } ForkKeyToken;
 - (void)setStorageVersion:(unsigned int)v;
 - (void)setSchemaVersion:(unsigned int)v;
 - (void)setKeySemantics:(int)v;
-- (void)setColorSpaceID:(unsigned int)v;
 - (void)setDeploymentPlatform:(NSString *)p;
 - (NSString *)deploymentPlatformString;
 - (void)setAuthoringTool:(NSString *)t;
@@ -60,7 +59,6 @@ typedef struct { uint16_t identifier; uint16_t value; } ForkKeyToken;
 - (void)addSliceRect:(CGRect)rect;
 - (void)setScaleFactor:(unsigned int)scale;
 - (void)setExifOrientation:(int)o;
-- (void)setColorSpaceID:(short)c; /* CSIGenerator */
 - (void)setOpacity:(double)o;
 - (void)setBlendMode:(int)b;
 - (void)setTemplateRenderingMode:(long long)m;
@@ -228,7 +226,7 @@ static const uint32_t kForkARGB = 0x41524742; /* 'ARGB' */
     [gen setName:name];
     [gen setScaleFactor:MAX(1u, h.scale / 100u)];
     [gen setExifOrientation:1];
-    [gen setColorSpaceID:(short)(h.colorSpace & 0xF)];
+    ((void (*)(id, SEL, short))objc_msgSend)(gen, NSSelectorFromString(@"setColorSpaceID:"), (short)(h.colorSpace & 0xF)); /* CSIGenerator takes a short */
     [gen setOpacity:1.0];
     [gen setBlendMode:0];
     NSData *csi = [gen CSIRepresentationWithCompression:YES];
@@ -255,7 +253,7 @@ static const uint32_t kForkARGB = 0x41524742; /* 'ARGB' */
     [store setStorageVersion:[template storageVersion]];
     [store setSchemaVersion:[template schemaVersion]];
     [store setKeySemantics:[template keySemantics]];
-    [store setColorSpaceID:(unsigned int)[template colorSpaceID]];
+    ((void (*)(id, SEL, unsigned int))objc_msgSend)(store, NSSelectorFromString(@"setColorSpaceID:"), [template colorSpaceID]); /* the storage takes an unsigned int */
     @try { [store setDeploymentPlatform:[template deploymentPlatformString]]; } @catch (id e) {}
     @try { [store setDeploymentPlatformVersion:[template deploymentPlatformVersion]]; } @catch (id e) {}
     @try { [store setAuthoringTool:[template authoringTool]]; } @catch (id e) {}
@@ -321,7 +319,7 @@ static const uint32_t kForkARGB = 0x41524742; /* 'ARGB' */
 + (NSString *)colorsOf:(CGImageRef)img {
     uint8_t px[16 * 16 * 4] = {0};
     CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-    CGContextRef c = CGBitmapContextCreate(px, 16, 16, 8, 64, cs, kCGImageAlphaPremultipliedLast);
+    CGContextRef c = CGBitmapContextCreate(px, 16, 16, 8, 64, cs, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
     CGColorSpaceRelease(cs);
     if (!c) return @"";
     CGContextDrawImage(c, CGRectMake(0, 0, 16, 16), img);
