@@ -1,0 +1,37 @@
+# Fork doctoralvarez/Nyxian - runners-keepalive.yml - version 1.0.0
+# Changelog:
+#  - 1.0.0 (2026-12-30 15:20 America/Mazatlan): every 12 h, a tiny job on each of your self-hosted runners
+#    (nyxian, henge, appstore-mac) so they keep in touch with GitHub even when nobody sends builds: GitHub
+#    removes a self-hosted runner that has not connected for 14 days, and a job also lets the runner update
+#    itself in time (GitHub stops giving jobs to runners that are too old). No downloads, no actions, no
+#    dependencies: only the shell. If the Mac is off, the job waits (at most 12 h, then the next one replaces it).
+name: Keep my runners alive
+run-name: Keep my runners alive
+
+on:
+  schedule:
+    - cron: "37 3,15 * * *"   # 20:37 and 08:37 in Mazatlan
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  nyxian:
+    runs-on: [self-hosted, nyxian]
+    timeout-minutes: 2
+    concurrency: { group: keepalive-nyxian, cancel-in-progress: true }
+    steps:
+      - run: echo "OK $RUNNER_NAME $(TZ=America/Mazatlan date '+%Y-%m-%d %H:%M')"
+  henge:
+    runs-on: [self-hosted, henge]
+    timeout-minutes: 2
+    concurrency: { group: keepalive-henge, cancel-in-progress: true }
+    steps:
+      - run: echo "OK $RUNNER_NAME $(TZ=America/Mazatlan date '+%Y-%m-%d %H:%M')"
+  appstore:
+    # The App Store runner was installed without the default labels: only "appstore-mac".
+    runs-on: [appstore-mac]
+    timeout-minutes: 2
+    concurrency: { group: keepalive-appstore, cancel-in-progress: true }
+    steps:
+      - run: echo "OK $RUNNER_NAME $(TZ=America/Mazatlan date '+%Y-%m-%d %H:%M')"
