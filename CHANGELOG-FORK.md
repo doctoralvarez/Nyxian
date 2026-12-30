@@ -13,6 +13,13 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+## 2.38.0 — 2026-12-29 19:10 (America/Mazatlan)
+
+- Projects list: each project shows its version right after its name (for
+  example "Mi Manuscrito  1.73.4"), as it is inside the project now: the
+  "Version:" in the header of its @main file, else its Bundle Short Version.
+  Pull down to read them again.
+
 ## 2.37.0 — 2026-12-29 16:45 (America/Mazatlan)
 
 - Settings › App Store Connect: at the bottom, "Recent Uploads" lists the last

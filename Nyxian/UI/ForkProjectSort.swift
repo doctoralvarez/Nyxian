@@ -21,8 +21,12 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.0.0
+ Fork doctoralvarez/Nyxian — version 1.1.0
  Changelog:
+  - 1.1.0 (2026-12-29 19:10 America/Mazatlan): ForkProjectVersion: the version each project really has, shown
+    next to its name in the list. It is read from the header of the file with @main ("Version: 1.73.4", the
+    one bumped with every change), else from the file named like the project, else from the project's Bundle
+    Short Version. Read in the background, kept until the files change. Needs proper testing.
   - 1.0.0 (2026-12-28 19:10 America/Mazatlan): the projects list can be sorted by name (A-Z / Z-A), by size
     (largest / smallest first) or by last modification (newest / oldest first), or keep the order set by dragging
     (Manual). Size and date come from every file inside the project, measured in the background and kept in memory,
@@ -158,5 +162,113 @@ enum ForkProjectSort: String, CaseIterable {
             children.append(UIMenu(title: "", options: .displayInline, children: actions))
         }
         return UIMenu(title: "Sort Projects", children: children)
+    }
+}
+
+
+// MARK: - fork 1.1.0: the version shown next to each project's name
+
+enum ForkProjectVersion {
+    private struct Entry { let stamp: Double; let version: String? }
+    private static var cache: [String: Entry] = [:]
+    private static let lock = NSLock()
+    private static let queue = DispatchQueue(label: "fork.project-version", qos: .utility)
+    private static var working: Set<String> = []
+
+    /// What is known now (nil while it is being read); `ready` runs on the main thread when it is read
+    static func version(of project: NXProject, ready: @escaping () -> Void) -> String? {
+        let root = (project.url as URL)
+        let path = root.standardizedFileURL.path
+        let stamp = folderStamp(root)
+        lock.lock()
+        let entry = cache[path]
+        let busy = working.contains(path)
+        lock.unlock()
+        if let entry, entry.stamp == stamp { return entry.version }
+        let plistVersion = project.projectConfig.originalDictionary["NXBundleShortVersion"] as? String
+        if !busy {
+            lock.lock(); working.insert(path); lock.unlock()
+            queue.async {
+                let v = read(root, name: project.projectConfig.displayName ?? root.lastPathComponent, plist: plistVersion)
+                lock.lock()
+                cache[path] = Entry(stamp: stamp, version: v)
+                working.remove(path)
+                lock.unlock()
+                DispatchQueue.main.async { ready() }
+            }
+        }
+        return entry?.version
+    }
+
+    static func clear() {
+        lock.lock(); cache.removeAll(); lock.unlock()
+    }
+
+    /// The newest change of the project folder and of its top-level files
+    private static func folderStamp(_ root: URL) -> Double {
+        let fm = FileManager.default
+        var newest = ((try? fm.attributesOfItem(atPath: root.path))?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        if let items = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles]) {
+            for u in items {
+                let d = (try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)?.timeIntervalSince1970 ?? 0
+                if d > newest { newest = d }
+            }
+        }
+        let config = root.appendingPathComponent("Config/Project.plist")
+        let c = ((try? fm.attributesOfItem(atPath: config.path))?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        return max(newest, c)
+    }
+
+    private static func read(_ root: URL, name: String, plist: String?) -> String? {
+        let fm = FileManager.default
+        var files: [URL] = []
+        if let e = fm.enumerator(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
+            for case let u as URL in e {
+                let rel = u.path.replacingOccurrences(of: root.path, with: "")
+                if rel.contains("/Config/") || rel.contains("/.build/") || rel.contains("/Previews/") { continue }
+                if u.pathExtension == "swift" { files.append(u) }
+                if files.count > 400 { break }
+            }
+        }
+        let simple: (String) -> String = { $0.lowercased().filter { $0.isLetter || $0.isNumber } }
+        let wanted = simple(name)
+        var mainVersion: String?
+        var namedVersion: String?
+        for f in files {
+            guard let handle = try? FileHandle(forReadingFrom: f) else { continue }
+            let data = handle.readData(ofLength: 6000)
+            try? handle.close()
+            guard let head = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else { continue }
+            let v = headerVersion(head)
+            let base = simple(f.deletingPathExtension().lastPathComponent)
+            if v != nil, mainVersion == nil, isMain(f) { mainVersion = v }
+            if v != nil, namedVersion == nil, base == wanted || base == wanted + "app" { namedVersion = v }
+            if mainVersion != nil { break }
+        }
+        if let v = mainVersion ?? namedVersion { return v }
+        if let plist, !plist.isEmpty { return plist }
+        return nil
+    }
+
+    /// "Version: 1.73.4" (also "Versión", "version 2.36.1") in the first lines of a file
+    private static func headerVersion(_ text: String) -> String? {
+        let lines = text.components(separatedBy: .newlines).prefix(60)
+        guard let re = try? NSRegularExpression(pattern: "(?i)\\bversi(?:o|\u{00F3})n\\s*[:=]?\\s*v?(\\d+(?:\\.\\d+){1,3})") else { return nil }
+        for line in lines {
+            let ns = line as NSString
+            if let m = re.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)), m.numberOfRanges > 1 {
+                return ns.substring(with: m.range(at: 1))
+            }
+        }
+        return nil
+    }
+
+    /// The file has @main (looks at the whole file, up to 400 KB)
+    private static func isMain(_ file: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return false }
+        let data = handle.readData(ofLength: 400_000)
+        try? handle.close()
+        guard let text = String(data: data, encoding: .utf8) else { return false }
+        return text.contains("@main")
     }
 }

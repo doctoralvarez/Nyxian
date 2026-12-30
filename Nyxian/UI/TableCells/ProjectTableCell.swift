@@ -20,6 +20,13 @@
  See LICENSE for the full license terms.
 */
 
+/*
+ Fork doctoralvarez/Nyxian — version 1.0.0
+ Changelog:
+  - 1.0.0 (2026-12-29 19:10 America/Mazatlan): configure(version:) shows the project's version right after its
+    name, in a lighter color (the name may shorten, the version stays whole). Needs proper testing.
+*/
+
 import UIKit
 
 class ProjectTableCell: UITableViewCell {
@@ -146,9 +153,20 @@ class ProjectTableCell: UITableViewCell {
                    appIcon: UIImage?,
                    darkAppIcon: UIImage? = nil,
                    showArrow: Bool,
-                   cacheKey: String? = nil) {
+                   cacheKey: String? = nil,
+                   version: String? = nil) {
         var darkAppIcon: UIImage? = darkAppIcon == nil ? appIcon : darkAppIcon
-        titleLabel.text = displayName
+        /* fork 1.0.0: "Mi Manuscrito  1.73.4" */
+        if let version, !version.isEmpty {
+            let title = NSMutableAttributedString(string: displayName, attributes: [.font: UIFont.systemFont(ofSize: 14, weight: .bold), .foregroundColor: UIColor.label])
+            title.append(NSAttributedString(string: "  " + version, attributes: [.font: UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium), .foregroundColor: UIColor.secondaryLabel]))
+            titleLabel.attributedText = title
+        } else {
+            titleLabel.attributedText = nil
+            titleLabel.font = UIFont.systemFont(ofSize: 14, weight: .bold)
+            titleLabel.textColor = .label
+            titleLabel.text = displayName
+        }
         accessoryType = showArrow ? .disclosureIndicator : .none
         
         if let bundleIdentifier {

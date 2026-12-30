@@ -21,8 +21,11 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.71.0
+ Fork doctoralvarez/Nyxian — version 1.72.0
  Changelog:
+  - 1.72.0 (2026-12-29 19:10 America/Mazatlan): projects list › each project shows its version right after its
+    name (the one in the header of its @main file, as it is now; else its Bundle Short Version). Pull down to
+    read them again.
   - 1.71.0 (2026-12-29 10:55 America/Mazatlan): projects list › the title uses its own row under the buttons
     (large title) so it is not cut on an iPhone held upright; project menu › "Change Bundle ID…" right after
     Export .ipa: a window with the current bundle ID to edit, Save writes it to Config/Project.plist, Cancel
@@ -820,7 +823,12 @@ import Network
         let project: NXProject = sectionProjects[indexPath.row]
         let cell: ProjectTableCell = self.tableView.dequeueReusableCell(withIdentifier: ProjectTableCell.reuseIdentifier) as! ProjectTableCell
         let (icon, iconKey) = forkProjectIcon(project)
-        cell.configure(displayName: project.projectConfig.displayName, bundleIdentifier: project.projectConfig.bundleid, appIcon: icon, showArrow: !NXForkIsPadLayout(), cacheKey: iconKey)
+        /* fork 1.72: the version the project has now, next to its name (read in the background) */
+        let projectPath = (project.url as URL).standardizedFileURL.path
+        let version = ForkProjectVersion.version(of: project) { [weak self] in
+            self?.forkReloadRow(forProjectAt: projectPath)
+        }
+        cell.configure(displayName: project.projectConfig.displayName, bundleIdentifier: project.projectConfig.bundleid, appIcon: icon, showArrow: !NXForkIsPadLayout(), cacheKey: iconKey, version: version)
         return cell
     }
     
@@ -976,9 +984,25 @@ import Network
         forkPlaygroundsAutoSync()
     }
 
+    /* fork 1.72: redraws the row of one project when its version has been read */
+    private func forkReloadRow(forProjectAt path: String) {
+        for (section, key) in sortedSectionKeys.enumerated() {
+            guard let list = projectsList[key] else { continue }
+            if let row = list.firstIndex(where: { ($0.url as URL).standardizedFileURL.path == path }),
+               section < tableView.numberOfSections, row < tableView.numberOfRows(inSection: section) {
+                let ip = IndexPath(row: row, section: section)
+                if tableView.indexPathsForVisibleRows?.contains(ip) == true {
+                    tableView.reloadRows(at: [ip], with: .none)
+                }
+                return
+            }
+        }
+    }
+
     @objc private func forkRefreshProjects() {
         /* instant: icons drawn before are dropped, so a new icon shows now */
         ForkProjectIconLookup.clear()
+        ForkProjectVersion.clear()
         ProjectTableCell.iconCache.removeAllObjects()
         reloadProjectsFromDisk()
         refreshControl?.endRefreshing()
