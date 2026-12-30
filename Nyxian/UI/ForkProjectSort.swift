@@ -21,8 +21,13 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.1.0
+ Fork doctoralvarez/Nyxian — version 1.1.1
  Changelog:
+  - 1.1.1 (2026-12-29 20:35 America/Mazatlan): the version comes first from the file named like the app
+    (EZStats.swift, ExtensionizerApp.swift, also the executable's name), then from the file whose code starts
+    with @main (a line that begins with @main, not the word inside a template or a string), then from the
+    Bundle Short Version. Before, EZStats showed 2.26.0 (the header of the file with @main, not the app's
+    2.29.4) and Extensionizer 1.1.1 (a template file with "@main" inside a string).
   - 1.1.0 (2026-12-29 19:10 America/Mazatlan): ForkProjectVersion: the version each project really has, shown
     next to its name in the list. It is read from the header of the file with @main ("Version: 1.73.4", the
     one bumped with every change), else from the file named like the project, else from the project's Bundle
@@ -189,7 +194,8 @@ enum ForkProjectVersion {
         if !busy {
             lock.lock(); working.insert(path); lock.unlock()
             queue.async {
-                let v = read(root, name: project.projectConfig.displayName ?? root.lastPathComponent, plist: plistVersion)
+                let names: [String] = [project.projectConfig.displayName ?? "", project.projectConfig.executable ?? "", root.lastPathComponent]
+                let v = read(root, names: names, plist: plistVersion)
                 lock.lock()
                 cache[path] = Entry(stamp: stamp, version: v)
                 working.remove(path)
@@ -219,7 +225,7 @@ enum ForkProjectVersion {
         return max(newest, c)
     }
 
-    private static func read(_ root: URL, name: String, plist: String?) -> String? {
+    private static func read(_ root: URL, names: [String], plist: String?) -> String? {
         let fm = FileManager.default
         var files: [URL] = []
         if let e = fm.enumerator(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
@@ -231,23 +237,35 @@ enum ForkProjectVersion {
             }
         }
         let simple: (String) -> String = { $0.lowercased().filter { $0.isLetter || $0.isNumber } }
-        let wanted = simple(name)
-        var mainVersion: String?
-        var namedVersion: String?
-        for f in files {
-            guard let handle = try? FileHandle(forReadingFrom: f) else { continue }
-            let data = handle.readData(ofLength: 6000)
-            try? handle.close()
-            guard let head = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else { continue }
-            let v = headerVersion(head)
-            let base = simple(f.deletingPathExtension().lastPathComponent)
-            if v != nil, mainVersion == nil, isMain(f) { mainVersion = v }
-            if v != nil, namedVersion == nil, base == wanted || base == wanted + "app" { namedVersion = v }
-            if mainVersion != nil { break }
+        var wanted = Set<String>()
+        for n in names where !simple(n).isEmpty { wanted.insert(simple(n)); wanted.insert(simple(n) + "app") }
+        /* 1) the file named like the app */
+        for f in files where wanted.contains(simple(f.deletingPathExtension().lastPathComponent)) {
+            if let v = headerVersion(head(f, 6000)) { return v }
         }
-        if let v = mainVersion ?? namedVersion { return v }
+        /* 2) the file whose code has @main */
+        for f in files {
+            let text = head(f, 400_000)
+            if hasMainLine(text), let v = headerVersion(String(text.prefix(6000))) { return v }
+        }
         if let plist, !plist.isEmpty { return plist }
         return nil
+    }
+
+    private static func head(_ file: URL, _ length: Int) -> String {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return "" }
+        let data = handle.readData(ofLength: length)
+        try? handle.close()
+        return String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) ?? ""
+    }
+
+    /// A line of code that starts with @main (not "@main" inside a comment, template or string)
+    private static func hasMainLine(_ text: String) -> Bool {
+        for line in text.split(separator: "\n", omittingEmptySubsequences: true) {
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if t.hasPrefix("@main") { return true }
+        }
+        return false
     }
 
     /// "Version: 1.73.4" (also "Versión", "version 2.36.1") in the first lines of a file
@@ -263,12 +281,4 @@ enum ForkProjectVersion {
         return nil
     }
 
-    /// The file has @main (looks at the whole file, up to 400 KB)
-    private static func isMain(_ file: URL) -> Bool {
-        guard let handle = try? FileHandle(forReadingFrom: file) else { return false }
-        let data = handle.readData(ofLength: 400_000)
-        try? handle.close()
-        guard let text = String(data: data, encoding: .utf8) else { return false }
-        return text.contains("@main")
-    }
 }

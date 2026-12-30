@@ -13,6 +13,12 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+## 2.39.1 — 2026-12-29 20:35 (America/Mazatlan)
+
+- Projects list: the version is read first from the file named like the app,
+  then from the file whose code starts with @main (EZStats showed 2.26.0
+  instead of 2.29.4, Extensionizer 1.1.1 instead of 1.5.1).
+
 ## 2.39.0 — 2026-12-29 19:55 (America/Mazatlan)
 
 - Upload to App Store Connect sends the app's name with the upload: the run on
