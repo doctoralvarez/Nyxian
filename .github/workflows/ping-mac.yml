@@ -1,5 +1,7 @@
-# Fork doctoralvarez/Nyxian - version 1.1.0
+# Fork doctoralvarez/Nyxian - version 1.2.0
 # Changelog:
+#  - 1.2.0 (2026-12-30 14:25 America/Mazatlan): job "appstore" for the App Store runner (label appstore-mac,
+#    without the default labels).
 #  - 1.1.0 (2026-12-29 23:45 America/Mazatlan): inputs for My Henge: "label" pings one VM (nyxian or henge;
 #    empty = both, as before) and "request" names the run so My Henge can follow it.
 #  - 1.0.0 (2026-12-24 17:57 America/Mazatlan): is your Mac (the macOS VM in Henge) on? A job on each of your
@@ -12,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       label:
-        description: "Runner label to ping (nyxian or henge; empty = both)"
+        description: "Runner label to ping (nyxian, henge or appstore-mac; empty = all)"
         required: false
         default: ""
       request:
@@ -30,6 +32,12 @@ jobs:
   henge:
     if: ${{ inputs.label == '' || inputs.label == 'henge' }}
     runs-on: [self-hosted, henge]
+    timeout-minutes: 2
+    steps:
+      - run: echo "Runner $RUNNER_NAME encendido · $(TZ=America/Mazatlan date '+%H:%M') Mazatlan · $(uptime)"
+  appstore:
+    if: ${{ inputs.label == '' || inputs.label == 'appstore-mac' }}
+    runs-on: [appstore-mac]
     timeout-minutes: 2
     steps:
       - run: echo "Runner $RUNNER_NAME encendido · $(TZ=America/Mazatlan date '+%H:%M') Mazatlan · $(uptime)"

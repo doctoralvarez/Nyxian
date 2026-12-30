@@ -1,5 +1,7 @@
-# Fork doctoralvarez/Nyxian - version 1.1.0
+# Fork doctoralvarez/Nyxian - version 1.2.0
 # Changelog:
+#  - 1.2.0 (2026-12-30 14:25 America/Mazatlan): label "appstore-mac" (the App Store runner, installed without the
+#    default labels, so it is targeted by that label alone).
 #  - 1.1.0 (2026-12-29 23:45 America/Mazatlan): inputs for My Henge: "label" picks the VM (its runner label:
 #    nyxian or henge; empty = nyxian, as before), "force" shuts down at once without asking apps to close
 #    (sudo shutdown, then System Events as a fallback), "request" names the run so My Henge can follow it.
@@ -14,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       label:
-        description: "Runner label of the VM to turn off (nyxian or henge; empty = nyxian)"
+        description: "Runner label of the VM to turn off (nyxian, henge or appstore-mac; empty = nyxian)"
         required: false
         default: ""
       force:
@@ -31,7 +33,7 @@ concurrency:
 
 jobs:
   apagar:
-    runs-on: [self-hosted, "${{ inputs.label || 'nyxian' }}"]
+    runs-on: ${{ inputs.label == 'appstore-mac' && fromJSON('["appstore-mac"]') || fromJSON(format('["self-hosted","{0}"]', inputs.label || 'nyxian')) }}
     timeout-minutes: 5
     steps:
       - name: Shut down macOS
