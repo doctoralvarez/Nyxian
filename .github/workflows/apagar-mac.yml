@@ -1,25 +1,48 @@
-# Fork doctoralvarez/Nyxian - version 1.0.1
+# Fork doctoralvarez/Nyxian - version 1.1.0
 # Changelog:
+#  - 1.1.0 (2026-12-29 23:45 America/Mazatlan): inputs for My Henge: "label" picks the VM (its runner label:
+#    nyxian or henge; empty = nyxian, as before), "force" shuts down at once without asking apps to close
+#    (sudo shutdown, then System Events as a fallback), "request" names the run so My Henge can follow it.
 #  - 1.0.1 (2026-12-24 17:53 America/Mazatlan): the delayed shut down is no longer ended with the job
 #    (the runner stops processes a job leaves behind unless RUNNER_TRACKING_ID is empty).
 #  - 1.0.0 (2026-12-24 17:51 America/Mazatlan): turns your Mac (the macOS VM in Henge) off from GitHub,
 #    like  > Shut Down: Actions > "Apagar mi Mac" > Run workflow. Runs on your runner; nothing else.
 name: Apagar mi Mac
+run-name: Apagar mi Mac ${{ inputs.label }} ${{ inputs.request }}
 
 on:
   workflow_dispatch:
+    inputs:
+      label:
+        description: "Runner label of the VM to turn off (nyxian or henge; empty = nyxian)"
+        required: false
+        default: ""
+      force:
+        description: "true = shut down at once (no asking apps to close)"
+        required: false
+        default: "false"
+      request:
+        description: "Set by My Henge to find this run"
+        required: false
+        default: ""
 
 concurrency:
-  group: apagar-mac
+  group: apagar-mac-${{ inputs.label || 'nyxian' }}
 
 jobs:
   apagar:
-    runs-on: [self-hosted, nyxian]
+    runs-on: [self-hosted, "${{ inputs.label || 'nyxian' }}"]
     timeout-minutes: 5
     steps:
       - name: Shut down macOS
+        env:
+          FORCE: ${{ inputs.force }}
         run: |
-          echo "Apagando $(scutil --get ComputerName 2>/dev/null || hostname) a las $(TZ=America/Mazatlan date '+%H:%M') (Mazatlan)"
+          echo "Apagando $(scutil --get ComputerName 2>/dev/null || hostname) ($RUNNER_NAME) a las $(TZ=America/Mazatlan date '+%H:%M') (Mazatlan), forzado: ${FORCE:-false}"
           # in a moment, so this job can finish and report before the runner goes away
-          RUNNER_TRACKING_ID="" nohup sh -c 'sleep 8; osascript -e "tell application \"System Events\" to shut down" || sudo -n shutdown -h now' >/dev/null 2>&1 &
+          if [ "$FORCE" = "true" ]; then
+            RUNNER_TRACKING_ID="" nohup sh -c 'sleep 6; sudo -n /sbin/shutdown -h now || osascript -e "tell application \"System Events\" to shut down"' >/dev/null 2>&1 &
+          else
+            RUNNER_TRACKING_ID="" nohup sh -c 'sleep 8; osascript -e "tell application \"System Events\" to shut down" || sudo -n /sbin/shutdown -h now' >/dev/null 2>&1 &
+          fi
           echo "Shut down requested"
