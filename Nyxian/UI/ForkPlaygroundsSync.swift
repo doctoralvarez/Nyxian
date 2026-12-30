@@ -21,8 +21,12 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.3.0
+ Fork doctoralvarez/Nyxian — version 1.4.0
  Changelog:
+  - 1.4.0 (2026-12-29 19:40 America/Mazatlan): the automatic bundle identifiers no longer undo yours: a project
+    whose bundle ID you set (Change Bundle ID… in the projects list, or the project's settings) keeps it, and an
+    ID that only differs in capital letters (com.x.mimanuscrito against com.x.MiManuscrito, the same ID at Apple)
+    is left as it is. Needs proper testing.
   - 1.3.0 (2026-11-21): a project renamed in Nyxian (Rename… in the projects
     list) renames its .swiftpm in the Playgrounds folder too (its
     Package.swift gets the new name on the same sync). The move is written
@@ -1367,13 +1371,26 @@ enum ForkBundleIdentifierFixer {
             .filter { ForkPlaygroundsSync.isEligible($0) && !excluded.contains(ForkPlaygroundsSync.key(of: $0)) }
     }
 
+    /* fork 1.4.0: projects whose bundle ID was set by hand (key: the project's folder name) */
+    static let manualKey = "fork.bundleID.manual"
+
+    static func markManual(_ project: NXProject) {
+        var all = Set(UserDefaults.standard.stringArray(forKey: manualKey) ?? [])
+        all.insert(ForkPlaygroundsSync.key(of: project))
+        UserDefaults.standard.set(Array(all), forKey: manualKey)
+    }
+
     /// What would change (projects that already have theirs are left out)
     static func plan() -> [Change] {
         var changes: [Change] = []
+        let manual = Set(UserDefaults.standard.stringArray(forKey: manualKey) ?? [])
         for project in syncedProjects() {
+            if manual.contains(ForkPlaygroundsSync.key(of: project)) { continue }
             let name = ForkPlaygroundsSync.name(of: project)
             let old = project.projectConfig.bundleid ?? ""
             let new = identifier(forName: name)
+            /* 1.4.0: only capital letters differ: the same ID at Apple, keep the one the project has */
+            if old.isEmpty == false, old.lowercased() == new.lowercased() { continue }
             if old != new {
                 changes.append(Change(project: project, name: name, old: old, new: new))
             }

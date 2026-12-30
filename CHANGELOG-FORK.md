@@ -13,6 +13,13 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+## 2.38.1 — 2026-12-29 19:40 (America/Mazatlan)
+
+- Playgrounds Sync no longer puts back the old bundle ID: a project whose ID
+  you set (Change Bundle ID… or the project's settings) keeps it, and an ID
+  that only differs in capital letters is left alone (Apple counts it as the
+  same ID).
+
 ## 2.38.0 — 2026-12-29 19:10 (America/Mazatlan)
 
 - Projects list: each project shows its version right after its name (for

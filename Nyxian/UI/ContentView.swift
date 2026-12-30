@@ -21,8 +21,10 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.72.0
+ Fork doctoralvarez/Nyxian — version 1.73.0
  Changelog:
+  - 1.73.0 (2026-12-29 19:40 America/Mazatlan): Change Bundle ID… marks the project as set by hand, so
+    Playgrounds Sync's automatic bundle identifiers no longer put the old one back.
   - 1.72.0 (2026-12-29 19:10 America/Mazatlan): projects list › each project shows its version right after its
     name (the one in the header of its @main file, as it is now; else its Bundle Short Version). Pull down to
     read them again.
@@ -934,6 +936,8 @@ import Network
             return
         }
         _ = project.reload()
+        /* 1.73: Playgrounds Sync's automatic bundle identifiers leave this one alone from now on */
+        ForkBundleIdentifierFixer.markManual(project)
         forkRefreshProjects()
         NXAlertDiagnosticPresenter.notifyUser(with: .note, withMessage: "Bundle ID: \(value)", withDelay: 0.0)
     }

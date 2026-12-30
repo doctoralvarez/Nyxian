@@ -493,6 +493,8 @@ class ProjectConfigViewController: NXUITableViewController {
             dictionary["NXDisplayName"] = pendingDisplayName
             dictionary["NXExecutable"] = pendingExecutable
             dictionary["NXBundleIdentifier"] = pendingBundleIdentifier
+            /* fork 2026-12-29: an ID changed here is kept by Playgrounds Sync's automatic bundle identifiers */
+            if (project.projectConfig.bundleid ?? "") != pendingBundleIdentifier { ForkBundleIdentifierFixer.markManual(project) }
             dictionary["NXDeploymentTarget"] = pendingDeployVersion
             dictionary["NXClangFlags"] = pendingClangFlags
             dictionary["NXSwiftFlags"] = pendingSwiftFlags
