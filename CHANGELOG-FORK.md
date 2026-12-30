@@ -13,6 +13,13 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+## 2.39.0 — 2026-12-29 19:55 (America/Mazatlan)
+
+- Upload to App Store Connect sends the app's name with the upload: the run on
+  GitHub is named "App Store (Xcode) <request> · <app>", Recent Uploads shows
+  the name, and My Henge compares each upload's time with that app's previous
+  one.
+
 ## 2.38.1 — 2026-12-29 19:40 (America/Mazatlan)
 
 - Playgrounds Sync no longer puts back the old bundle ID: a project whose ID

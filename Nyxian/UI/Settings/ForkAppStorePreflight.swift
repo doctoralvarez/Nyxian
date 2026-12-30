@@ -21,8 +21,11 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.12.0
+ Fork doctoralvarez/Nyxian — version 1.13.0
  Changelog:
+  - 1.13.0 (2026-12-29 19:55 America/Mazatlan): the upload sends the app's name too (input "app"): the run is
+    named "App Store (Xcode) <request> · <app>", so My Henge compares it with that app's previous upload and
+    Recent Uploads reads the name from it.
   - 1.12.0 (2026-12-29 16:45 America/Mazatlan): ForkXcodeOnMac.recentUploads(): the last 3 App Store (Xcode)
     runs with what happened (running, uploaded, failed, cut off, cancelled), the step reached, the app (each
     upload sent is remembered by its request), time and length, and the GitHub page to open. Needs proper testing.
@@ -966,7 +969,9 @@ enum ForkXcodeOnMac {
         try? fm.removeItem(at: zip)
 
         progress("Starting Xcode on the Mac…")
-        let body = try JSONSerialization.data(withJSONObject: ["ref": ref, "inputs": ["request": request, "mode": mode.rawValue]])
+        /* 1.13.0: the app's name goes in the run's name ("App Store (Xcode) <request> · <app>") */
+        let appName: String = String((app.projectConfig.displayName ?? appFolder).filter { $0 != "\n" }.prefix(60))
+        let body = try JSONSerialization.data(withJSONObject: ["ref": ref, "inputs": ["request": request, "mode": mode.rawValue, "app": appName]])
         let (d, st) = try await github("https://api.github.com/repos/\(workflowRepository)/actions/workflows/\(workflow)/dispatches", method: "POST", body: body)
         guard st == 204 else { throw failure(st, d, "Could not start the App Store (Xcode) workflow") }
 
@@ -1012,8 +1017,11 @@ enum ForkXcodeOnMac {
         var out: [RecentUpload] = []
         for run in runs.prefix(3) {
             let title = run["display_title"] as? String ?? ""
-            let request = title.components(separatedBy: " ").last ?? ""
-            let app = names[request] ?? (pending?.request == request ? (pending?.name ?? "") : "")
+            /* "App Store (Xcode) <request>" or (1.13.0) "App Store (Xcode) <request> · <app>" */
+            let parts = title.replacingOccurrences(of: "App Store (Xcode) ", with: "").components(separatedBy: " · ")
+            let request = parts.first?.trimmingCharacters(in: .whitespaces) ?? ""
+            let fromTitle = parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespaces) : ""
+            let app = names[request] ?? (!fromTitle.isEmpty ? fromTitle : (pending?.request == request ? (pending?.name ?? "") : ""))
             let status = run["status"] as? String ?? ""
             let conclusion = run["conclusion"] as? String ?? ""
             var steps: [[String: Any]] = []

@@ -1,5 +1,8 @@
-# fork doctoralvarez/Nyxian — version 1.15.0
+# fork doctoralvarez/Nyxian — version 1.16.0
 # Changelog:
+#  - 1.16.0 (2026-12-29 19:55 America/Mazatlan): optional input "app" (the app's name, sent by Nyxian 2.39+): the
+#    run is named "App Store (Xcode) <request> · <app>", so My Henge compares each upload with the previous one of
+#    the same app, and Nyxian's Recent Uploads names it.
 #  - 1.15.0 (2026-12-20 17:50 America/Mazatlan): when GitHub's Xcode 27 Mac is busy the upload now waits for it
 #    instead of moving to GitHub's standard Mac (macos-latest), which has Xcode 26.6: apps whose deployment
 #    target is iOS 27 (or that use iOS 27 APIs) failed there ("cannot find 'UISceneAccessory' in scope").
@@ -98,7 +101,7 @@
 #      APPLE_TEAM_ID       your Team ID (10 characters), if Nyxian does not send it
 
 name: App Store (Xcode)
-run-name: App Store (Xcode) ${{ github.event.inputs.request }}
+run-name: App Store (Xcode) ${{ github.event.inputs.request }}${{ github.event.inputs.app && format(' · {0}', github.event.inputs.app) || '' }}
 
 on:
   workflow_dispatch:
@@ -110,6 +113,10 @@ on:
         description: "upload (archive, sign, upload) or check (archive without signing)"
         required: false
         default: "upload"
+      app:
+        description: "The app's name (only for the run's name)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
