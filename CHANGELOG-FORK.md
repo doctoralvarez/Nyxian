@@ -13,6 +13,11 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+## 2.40.0 — 2026-12-30 16:57 (America/Mazatlan)
+
+- Import App from Zip: the "Imported" window has Export .ipa between Subir a Connect
+  and OK; it opens the same Export .ipa window as hold a project › Export .ipa.
+
 ## 2.39.1 — 2026-12-29 20:35 (America/Mazatlan)
 
 - Projects list: the version is read first from the file named like the app,

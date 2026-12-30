@@ -1,6 +1,8 @@
 /*
- Fork doctoralvarez/Nyxian — version 1.8.1
+ Fork doctoralvarez/Nyxian — version 1.9.0
  Changelog:
+  - 1.9.0 (2026-12-30 16:57 America/Mazatlan): the "Imported" window has Export .ipa between Subir a Connect and
+    OK: the same Export .ipa window as the projects list's hold menu (checks, version, Export).
   - 1.8.1 (2026-12-28 12:40 America/Mazatlan): a folder with an @main App (or app delegate) is the app,
     even when its code mentions a Safari, share or widget API (Extensionizer writes the code of a Safari
     handler for its exported projects: its zip said "No app was found").
@@ -1106,6 +1108,14 @@ extension ContentViewController {
             let name = app.projectConfig.displayName ?? (app.url as URL).lastPathComponent
             alert.addAction(UIAlertAction(title: uploadable.count == 1 ? "Subir a Connect" : "Subir \(name) a Connect", style: .default) { [weak self] _ in
                 self?.forkUploadToConnect(app)
+            })
+        }
+        /* 1.9.0: Export .ipa, the same window as hold a project › Export .ipa */
+        for app in uploadable.prefix(4) {
+            let name = app.projectConfig.displayName ?? (app.url as URL).lastPathComponent
+            alert.addAction(UIAlertAction(title: uploadable.count == 1 ? "Export .ipa" : "Export .ipa: \(name)", style: .default) { [weak self] _ in
+                guard let self else { return }
+                ForkExportAssistant.present(from: self, project: app)
             })
         }
         alert.addAction(UIAlertAction(title: "OK", style: uploadable.isEmpty ? .default : .cancel))
