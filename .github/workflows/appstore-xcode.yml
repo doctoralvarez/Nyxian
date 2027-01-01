@@ -1,5 +1,9 @@
-# fork doctoralvarez/Nyxian — version 1.16.0
+# fork doctoralvarez/Nyxian — version 1.17.0
 # Changelog:
+#  - 1.17.0 (2026-12-31 19:31 America/Mazatlan): two App Store runners on your Mac (appstore-mac and appstore-mac-2, both with
+#    the label appstore-mac): an upload takes one when there are more free App Store runners than App Store jobs
+#    already running or waiting (before, any other App Store job sent it to the main runner or to GitHub). Two
+#    uploads of different apps then build at the same time, each on its own runner. Same for the main runner.
 #  - 1.16.0 (2026-12-29 19:55 America/Mazatlan): optional input "app" (the app's name, sent by Nyxian 2.39+): the
 #    run is named "App Store (Xcode) <request> · <app>", so My Henge compares each upload with the previous one of
 #    the same app, and Nyxian's Recent Uploads names it.
@@ -170,8 +174,8 @@ jobs:
                   done
                 done
               fi
-              if [ "${asfree:-0}" -gt 0 ] 2>/dev/null && [ "$astaken" -eq 0 ]; then
-                echo "Your Mac's App Store runner is free: it builds (a Nyxian build on your Mac goes on at the same time)"
+              if [ "${asfree:-0}" -gt "${astaken:-0}" ] 2>/dev/null; then
+                echo "A free App Store runner of your Mac builds it ($asfree free, $astaken App Store job(s) already running or waiting)"
                 choice='["appstore-mac"]'
               else
               # 1.12.0 (fork): your Mac only when it is FREE; if it is busy (or already has a job waiting for it)
@@ -200,7 +204,7 @@ jobs:
               if [ "$free" = "error" ]; then
                 echo "::warning::Could not read your runners (check RUNNER_STATUS_TOKEN): using your Mac"
                 choice="$own_mac"
-              elif [ "$free" -gt 0 ] && [ "$taken" -eq 0 ]; then
+              elif [ "$free" -gt "$taken" ]; then
                 echo "Your Mac is free: it builds"
                 choice="$own_mac"
               elif [ "$any" -gt 0 ] || [ "$taken" -gt 0 ]; then

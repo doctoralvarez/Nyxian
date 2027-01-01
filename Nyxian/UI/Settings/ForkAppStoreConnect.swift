@@ -21,8 +21,14 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.18.0
+ Fork doctoralvarez/Nyxian — version 1.19.0
  Changelog:
+  - 1.19.0 (2026-12-31 19:30 America/Mazatlan): two (or more) uploads at the same time: Subir a Connect on one app, back to
+    Projects, Subir a Connect on another; each goes to its own App Store runner of your Mac (appstore-mac and
+    appstore-mac-2) and the window lists every upload in "Uploads in Progress", each in its own row with its
+    progress (which Mac, step, bar), and how it ended (uploaded / failed / cancelled). A tap: Cancel This Upload
+    or Open on GitHub. Last Upload, Refresh State and Cancel follow this window's own app; an upload of another
+    app no longer takes its place. Uploads left on their way when Nyxian closed are followed again. Needs proper testing.
   - 1.18.0 (2026-12-29 16:45 America/Mazatlan): at the bottom, "Recent Uploads": the last 1 to 3 uploads to
     Xcode on Mac (app, uploaded / failed / cut off / cancelled / running, the step it reached, when and how
     long); a tap opens that run on GitHub. Read again when the window appears and with Refresh State.
@@ -1106,7 +1112,39 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
 
     /// Sections
     /* 1.10.0: Xcode on Mac first */
-    private let sXcode = 0, sAccount = 1, sSigning = 2, sIcon = 3, sUpload = 4, sStatus = 5, sRecent = 6
+    private let sXcode = 0, sAccount = 1, sSigning = 2, sIcon = 3, sUpload = 4, sStatus = 5, sRecent = 6, sActive = 7
+    /* 1.19.0: the app this window is sending or following (its Last Upload, Refresh State, Cancel) */
+    private var myBundleID: String?
+    private var myJob: ForkXcodeOnMac.Pending? {
+        if let id = myBundleID { return ForkXcodeOnMac.pending(for: id) }
+        return ForkXcodeOnMac.pending
+    }
+    /* 1.19.0: every upload on its way (and the ones that ended here), as the table was last told */
+    private enum ActiveRow { case running(ForkXcodeOnMac.Pending), done(ForkXcodeOnMac.Finished) }
+    private var shownActive: [ActiveRow] = []
+    private var activeRows: [ActiveRow] {
+        ForkXcodeOnMac.pendings.reversed().map { ActiveRow.running($0) } + ForkXcodeOnMac.finished.map { ActiveRow.done($0) }
+    }
+    private var reloadQueued = false
+    @objc private func uploadsChanged() {
+        guard !reloadQueued else { return }
+        reloadQueued = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self else { return }
+            self.reloadQueued = false
+            guard self.isViewLoaded, self.tableView.numberOfSections > self.sActive else { return }
+            self.tableView.reloadData()
+            if self.pinnedToBottom { self.scrollToStatus() }
+        }
+    }
+    /// 1.19.0: uploads on their way that no window follows (sent before Nyxian closed): followed here
+    private func followOthers() {
+        for job in ForkXcodeOnMac.pendings where !ForkXcodeOnMac.isFollowed(job.request) && job.bundleID != myBundleID {
+            Task.detached {
+                _ = try? await ForkXcodeOnMac.wait(for: job) { _ in }
+            }
+        }
+    }
     /* 1.18.0: the last App Store (Xcode) runs, read from GitHub */
     private var recentUploads: [ForkXcodeOnMac.RecentUpload] = []
     private var recentLoaded = false
@@ -1157,6 +1195,8 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
         })
         /* 1.6.0: an upload sent to Xcode before Nyxian was closed or updated */
         restoreXcodeStatus()
+        /* 1.19.0: every upload's progress, whichever window sent it */
+        NotificationCenter.default.addObserver(self, selector: #selector(uploadsChanged), name: ForkXcodeOnMac.changedNotification, object: nil)
         icons = ForkASCIconCompiler.projects()
         xcodeApps = ForkXcodeOnMac.apps()
         /* 1.5.0: export compliance NO in every app that says nothing (your rule for all your apps) */
@@ -1171,6 +1211,7 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
         xcodeApps.forEach { ForkPreflight.ensureEncryptionExempt($0) }
         tableView.reloadData()
         loadRecentUploads()
+        followOthers()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -1180,7 +1221,7 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
 
     // MARK: table
 
-    override func numberOfSections(in tableView: UITableView) -> Int { 7 }
+    override func numberOfSections(in tableView: UITableView) -> Int { 8 }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch section {
@@ -1190,6 +1231,9 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
         case sXcode: return 1 + max(xcodeApps.count, 1)
         case sUpload: return 2
         case sRecent: return max(recentUploads.count, 1)
+        case sActive:
+            shownActive = activeRows
+            return max(shownActive.count, 1)
         default:
             /* 1.17.2: the rows are drawn with this same count, even if the upload ends meanwhile */
             shownCancelRows = cancelRows
@@ -1204,7 +1248,7 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
 
     /// 1.7.0: one row (Cancel This Upload) while an upload sent to Xcode is on its way
     /* 1.16.0: also while an upload is still in Preflight (before it reaches GitHub) */
-    private var cancelRows: Int { (ForkXcodeOnMac.pending != nil || Self.preflighting != nil) ? 1 : 0 }
+    private var cancelRows: Int { (myJob != nil || Self.preflighting != nil) ? 1 : 0 }
 
     /// 1.16.0: the upload in Preflight right now (bundle ID, what it is doing), shared by every window
     private static var preflighting: (bundleID: String, name: String, stage: String)? {
@@ -1221,6 +1265,7 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
         case sIcon: return "App Icon (Assets.car)"
         case sUpload: return "Upload .ipa Directly"
         case sRecent: return "Recent Uploads"
+        case sActive: return "Uploads in Progress"
         default: return "Last Upload"
         }
     }
@@ -1243,6 +1288,60 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
     }
 
     /// 1.18.0: one row of Recent Uploads
+    /// 1.19.0: one upload on its way (which app, where Xcode is) or one that ended here
+    private func activeCell(_ row: Int) -> UITableViewCell {
+        let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
+        cell.textLabel?.numberOfLines = 0
+        cell.detailTextLabel?.numberOfLines = 0
+        cell.detailTextLabel?.textColor = .secondaryLabel
+        guard shownActive.indices.contains(row) else {
+            cell.textLabel?.text = "No uploads on their way"
+            cell.textLabel?.textColor = .secondaryLabel
+            cell.selectionStyle = .none
+            return cell
+        }
+        let f = DateFormatter()
+        f.dateStyle = .none
+        f.timeStyle = .short
+        switch shownActive[row] {
+        case .running(let job):
+            cell.imageView?.image = UIImage(systemName: "hammer.circle.fill")
+            cell.imageView?.tintColor = .systemOrange
+            cell.textLabel?.text = "\(job.name) \(job.version) (\(job.build)) · sent at \(f.string(from: job.started))"
+            cell.detailTextLabel?.text = ForkXcodeOnMac.live[job.request] ?? job.lastStatus ?? "Waiting for a Mac…"
+        case .done(let end):
+            cell.imageView?.image = UIImage(systemName: end.ok ? "checkmark.circle.fill" : "xmark.circle.fill")
+            cell.imageView?.tintColor = end.ok ? .systemGreen : .systemRed
+            cell.textLabel?.text = "\(end.name) · \(f.string(from: end.date))"
+            cell.detailTextLabel?.text = end.text
+        }
+        return cell
+    }
+
+    private func activeTapped(_ row: Int, at indexPath: IndexPath) {
+        guard shownActive.indices.contains(row) else { return }
+        switch shownActive[row] {
+        case .running(let job):
+            let a = UIAlertController(title: "\(job.name) \(job.version) (\(job.build))",
+                                      message: ForkXcodeOnMac.live[job.request] ?? job.lastStatus, preferredStyle: .actionSheet)
+            a.addAction(UIAlertAction(title: "Open on GitHub", style: .default) { _ in
+                if let url = URL(string: "https://github.com/\(ForkXcodeOnMac.workflowRepository)/actions/workflows/\(ForkXcodeOnMac.workflow)") {
+                    UIApplication.shared.open(url)
+                }
+            })
+            a.addAction(UIAlertAction(title: "Cancel This Upload", style: .destructive) { _ in self.confirmCancel(job) })
+            a.addAction(UIAlertAction(title: "Close", style: .cancel))
+            if let pop = a.popoverPresentationController, let cell = tableView.cellForRow(at: indexPath) {
+                pop.sourceView = cell
+                pop.sourceRect = cell.bounds
+            }
+            present(a, animated: true)
+        case .done(let end):
+            ForkXcodeOnMac.finished.removeAll { $0.request == end.request }
+            tableView.reloadData()
+        }
+    }
+
     private func recentCell(_ row: Int) -> UITableViewCell {
         let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
         guard recentUploads.indices.contains(row) else {
@@ -1389,6 +1488,8 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
             return c
         case sRecent:
             return recentCell(row)
+        case sActive:
+            return activeCell(row)
         case sUpload:
             if row == 1 { return actionCell("Preflight .ipa (no upload)", symbol: "checklist", enabled: !busy) }
             return actionCell(busy ? "Working…" : "Upload .ipa to App Store Connect", symbol: "icloud.and.arrow.up.fill", enabled: !busy)
@@ -1403,7 +1504,7 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
             case 1:
                 /* 1.6.0: also an upload sent to Xcode (still on its way, or waiting for Apple) */
                 return actionCell("Refresh State", symbol: "arrow.clockwise",
-                                  enabled: lastUploadID != nil || ForkXcodeOnMac.pending != nil || savedXcodeStatus != nil)
+                                  enabled: lastUploadID != nil || myJob != nil || savedXcodeStatus != nil)
             case 2 where shownCancelRows == 1:
                 let cell = actionCell("Cancel This Upload", symbol: "xmark.octagon", enabled: true)
                 cell.textLabel?.textColor = .systemRed
@@ -1436,6 +1537,8 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
         switch indexPath.section {
         case sRecent:
             if recentUploads.indices.contains(row), let url = recentUploads[row].url { UIApplication.shared.open(url) }
+        case sActive:
+            activeTapped(row, at: indexPath)
         case sAccount:
             if row == 2 { pick(.p8) }
             if row == 3 { testConnection() }
@@ -1452,7 +1555,7 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
             if !busy { pick(.ipa) }
         default:
             /* 1.16.0: an upload still in Preflight: Refresh State shows where it is, Cancel stops it */
-            if let p = Self.preflighting, ForkXcodeOnMac.pending?.bundleID != p.bundleID {
+            if let p = Self.preflighting, myJob?.bundleID != p.bundleID {
                 if row == 1 {
                     setStatus("\(p.stage) (working…)", follow: true)
                 } else if row == 2, shownCancelRows == 1 {
@@ -1463,7 +1566,7 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
                 }
                 return
             }
-            if row == 2, shownCancelRows == 1, let job = ForkXcodeOnMac.pending {
+            if row == 2, shownCancelRows == 1, let job = myJob {
                 confirmCancel(job)
                 return
             }
@@ -1471,7 +1574,7 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
                 /* 1.18.0: Recent Uploads read again too */
                 loadRecentUploads()
                 /* 1.6.0: Xcode first: an upload still on its way, or Apple still processing it */
-                if let job = ForkXcodeOnMac.pending {
+                if let job = myJob {
                     resumeXcode(job)
                 } else if let saved = savedXcodeStatus, saved.waitingForApple {
                     refreshApple(saved)
@@ -1870,7 +1973,7 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
     private func uploadRunning(_ bundleID: String) -> Bool {
         if bundleID.isEmpty { return false }
         if Self.inFlight[bundleID] != nil { return true }
-        if let job = ForkXcodeOnMac.pending, job.bundleID == bundleID, job.mode == ForkXcodeOnMac.Mode.upload.rawValue,
+        if let job = ForkXcodeOnMac.pending(for: bundleID), job.mode == ForkXcodeOnMac.Mode.upload.rawValue,
            Date().timeIntervalSince(job.started) < 75 * 60 { return true }
         return false
     }
@@ -1879,7 +1982,7 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
     private func askAboutRunningUpload(_ app: NXProject, then mode: ForkXcodeOnMac.Mode, straightWhenClean: Bool) {
         let name = app.projectConfig.displayName ?? (app.url as URL).lastPathComponent
         let bundleID = app.projectConfig.bundleid ?? ""
-        let job: ForkXcodeOnMac.Pending? = ForkXcodeOnMac.pending.flatMap { $0.bundleID == bundleID ? $0 : nil }
+        let job: ForkXcodeOnMac.Pending? = ForkXcodeOnMac.pending(for: bundleID)
         var since = ""
         if let job {
             let f = DateFormatter()
@@ -1934,6 +2037,7 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
         let sending = fresh.projectConfig.bundleid ?? ""
         let token = UUID()
         if mode == .upload && !sending.isEmpty { Self.inFlight[sending] = token }
+        myBundleID = sending.isEmpty ? nil : sending
         let release: () -> Void = { if Self.inFlight[sending] == token { Self.inFlight[sending] = nil } }
         busy = true
         pollTask?.cancel()
@@ -1958,6 +2062,7 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
     /// 1.6.0: an upload sent before Nyxian was closed or updated: follow it again (Refresh State, or on opening)
     private func resumeXcode(_ job: ForkXcodeOnMac.Pending) {
         let mode = ForkXcodeOnMac.Mode(rawValue: job.mode) ?? .upload
+        myBundleID = job.bundleID.isEmpty ? nil : job.bundleID
         busy = true
         pollTask?.cancel()
         setStatus("\(job.name): looking for Xcode's progress…", messages: [], follow: true)
@@ -1982,6 +2087,11 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
                                   preferredStyle: .alert)
         a.addAction(UIAlertAction(title: "Keep Waiting", style: .cancel))
         a.addAction(UIAlertAction(title: "Cancel Upload", style: .destructive) { _ in
+            /* 1.19.0: an upload of another app (Uploads in Progress): only that one stops */
+            if let mine = self.myBundleID, job.bundleID != mine {
+                Task { @MainActor in _ = await ForkXcodeOnMac.cancel(job) }
+                return
+            }
             self.pollTask?.cancel()
             self.setStatus("\(job.name): cancelling…", messages: [], follow: true)
             Task { @MainActor in
@@ -2021,7 +2131,8 @@ class ForkAppStoreConnectViewController: UITableViewController, UIDocumentPicker
 
     /// 1.6.0: on opening the screen: an upload still on its way is followed again; else how the last one ended
     private func restoreXcodeStatus() {
-        if let job = ForkXcodeOnMac.pending {
+        /* 1.19.0: the newest upload nobody follows is this window's; the others are followed in the background */
+        if let job = ForkXcodeOnMac.pendings.last(where: { !ForkXcodeOnMac.isFollowed($0.request) }) {
             let f = DateFormatter()
             f.dateStyle = .none
             f.timeStyle = .short

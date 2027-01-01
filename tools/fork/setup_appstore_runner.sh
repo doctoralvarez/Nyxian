@@ -1,6 +1,9 @@
 #!/bin/bash
-# fork doctoralvarez/Nyxian — version 1.0.0 (2026-12-17 18:55 America/Mazatlan)
+# fork doctoralvarez/Nyxian — version 1.1.0 (2026-12-31 19:32 America/Mazatlan)
 # Changelog:
+#  - 1.1.0 (2026-12-31 19:32 America/Mazatlan): a second App Store runner: bash setup_appstore_runner.sh <TOKEN> 2
+#    installs it in ~/actions-runner-appstore-2 as "<Mac>-appstore-2" with the labels appstore-mac and
+#    appstore-mac-2, so two uploads of different apps build at the same time (one on each runner).
 #  - 1.0.0 (2026-12-17 18:55 America/Mazatlan): installs a SECOND GitHub Actions runner on your Mac, only for
 #    App Store (Xcode) uploads. It has the single label "appstore-mac" (no default labels: self-hosted, macOS,
 #    ARM64), so Build iOS App never takes it and an upload no longer waits for a Nyxian build to finish: both
@@ -9,7 +12,8 @@
 #
 # Run it once in Terminal on the Mac (the virtual machine), as your user (not sudo):
 #
-#   bash setup_appstore_runner.sh <TOKEN>
+#   bash setup_appstore_runner.sh <TOKEN>        (first App Store runner)
+#   bash setup_appstore_runner.sh <TOKEN> 2      (1.1.0: second App Store runner)
 #
 # <TOKEN> is the registration token GitHub shows at
 #   https://github.com/doctoralvarez/Nyxian/settings/actions/runners/new
@@ -20,9 +24,17 @@
 
 set -euo pipefail
 REPO="doctoralvarez/Nyxian"
+TOKEN="${1:-}"
+NUM="${2:-}"
 DIR="$HOME/actions-runner-appstore"
 LABEL="appstore-mac"
-TOKEN="${1:-}"
+SUFFIX="appstore"
+if [ -n "$NUM" ] && [ "$NUM" != "1" ]; then
+  case "$NUM" in *[!0-9]*) echo "The second argument is the runner number (2, 3...)"; exit 1 ;; esac
+  DIR="$HOME/actions-runner-appstore-$NUM"
+  LABEL="appstore-mac,appstore-mac-$NUM"
+  SUFFIX="appstore-$NUM"
+fi
 
 if [ -z "$TOKEN" ] && command -v gh >/dev/null 2>&1; then
   TOKEN=$(gh api -X POST "repos/$REPO/actions/runners/registration-token" --jq .token 2>/dev/null || true)
@@ -45,7 +57,7 @@ if [ ! -x ./config.sh ]; then
   rm -f runner.tar.gz
 fi
 
-NAME="$(scutil --get ComputerName 2>/dev/null || hostname -s)-appstore"
+NAME="$(scutil --get ComputerName 2>/dev/null || hostname -s)-$SUFFIX"
 NAME=$(printf '%s' "$NAME" | tr -c 'A-Za-z0-9._-' '-')
 ./config.sh --unattended --replace \
   --url "https://github.com/$REPO" --token "$TOKEN" \

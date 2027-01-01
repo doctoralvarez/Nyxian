@@ -1,5 +1,7 @@
-# Fork doctoralvarez/Nyxian - runners-keepalive.yml - version 1.0.0
+# Fork doctoralvarez/Nyxian - runners-keepalive.yml - version 1.1.0
 # Changelog:
+#  - 1.1.0 (2026-12-31 19:31 America/Mazatlan): the second App Store runner (label appstore-mac-2). Its job runs after the
+#    appstore-mac one, so when both runners are free each one gets a job.
 #  - 1.0.0 (2026-12-30 15:20 America/Mazatlan): every 12 h, a tiny job on each of your self-hosted runners
 #    (nyxian, henge, appstore-mac) so they keep in touch with GitHub even when nobody sends builds: GitHub
 #    removes a self-hosted runner that has not connected for 14 days, and a job also lets the runner update
@@ -33,5 +35,14 @@ jobs:
     runs-on: [appstore-mac]
     timeout-minutes: 2
     concurrency: { group: keepalive-appstore, cancel-in-progress: true }
+    steps:
+      - run: echo "OK $RUNNER_NAME $(TZ=America/Mazatlan date '+%Y-%m-%d %H:%M')"
+  appstore2:
+    # 1.1.0: second App Store runner (labels appstore-mac and appstore-mac-2)
+    needs: appstore
+    if: ${{ always() }}
+    runs-on: [appstore-mac-2]
+    timeout-minutes: 2
+    concurrency: { group: keepalive-appstore-2, cancel-in-progress: true }
     steps:
       - run: echo "OK $RUNNER_NAME $(TZ=America/Mazatlan date '+%Y-%m-%d %H:%M')"

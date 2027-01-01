@@ -13,6 +13,18 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+## 2.41.0 — 2026-12-31 19:32 (America/Mazatlan)
+
+- Two uploads to App Store Connect at the same time: Subir a Connect on one app, back to Projects,
+  Subir a Connect on another. Each upload is remembered on its own and every App Store Connect window
+  lists them in "Uploads in Progress", each in its own row (which Mac, step, bar, and how it ended);
+  a tap cancels it or opens GitHub. Last Upload / Refresh State / Cancel follow the window's own app
+  (ForkAppStoreConnect 1.19.0, ForkAppStorePreflight 1.14.0). Needs proper testing.
+- App Store (Xcode) 1.17.0: with two App Store runners on the Mac (appstore-mac and appstore-mac-2)
+  each upload takes a free one. tools/fork/setup_appstore_runner.sh 1.1.0 installs the second one
+  (`bash setup_appstore_runner.sh <TOKEN> 2`). Keep my runners alive 1.1.0, Ping mi Mac 1.3.0 and
+  Apagar 1.3.0 know the new runner (appstore-mac-2).
+
 ## 2.40.0 — 2026-12-30 16:57 (America/Mazatlan)
 
 - Import App from Zip: the "Imported" window has Export .ipa between Subir a Connect

@@ -21,8 +21,12 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.13.0
+ Fork doctoralvarez/Nyxian — version 1.14.0
  Changelog:
+  - 1.14.0 (2026-12-31 19:30 America/Mazatlan): several uploads at the same time (two apps sent one after the other): every
+    upload sent is remembered on its own (ForkXcodeOnMac.pendings, by request; the one of 1.6.0 moves in by itself),
+    its progress is shared (live / finished, with a notification) so every App Store Connect window lists each
+    upload in its own row, and one upload ending no longer forgets the other. Needs proper testing.
   - 1.13.0 (2026-12-29 19:55 America/Mazatlan): the upload sends the app's name too (input "app"): the run is
     named "App Store (Xcode) <request> · <app>", so My Henge compares it with that app's previous upload and
     Recent Uploads reads the name from it.
@@ -897,19 +901,77 @@ enum ForkXcodeOnMac {
         var lastStatus: String? = nil
     }
     private static let pendingKey = "fork.xcode.pending"
+    /* 1.14.0: every upload on its way, oldest first */
+    private static let pendingsKey = "fork.xcode.pendings"
+    private static let lock = NSLock()
 
-    static var pending: Pending? {
+    static var pendings: [Pending] {
         get {
-            guard let data = UserDefaults.standard.data(forKey: pendingKey) else { return nil }
-            return try? JSONDecoder().decode(Pending.self, from: data)
+            lock.lock(); defer { lock.unlock() }
+            var list: [Pending] = []
+            if let data = UserDefaults.standard.data(forKey: pendingsKey), let l = try? JSONDecoder().decode([Pending].self, from: data) { list = l }
+            /* 1.14.0: the single upload remembered by 1.6.0 – 1.13.0 moves into the list */
+            if let data = UserDefaults.standard.data(forKey: pendingKey) {
+                if let one = try? JSONDecoder().decode(Pending.self, from: data), !list.contains(where: { $0.request == one.request }) { list.append(one) }
+                UserDefaults.standard.removeObject(forKey: pendingKey)
+                if let d = try? JSONEncoder().encode(list) { UserDefaults.standard.set(d, forKey: pendingsKey) }
+            }
+            return list
         }
         set {
-            if let newValue, let data = try? JSONEncoder().encode(newValue) {
-                UserDefaults.standard.set(data, forKey: pendingKey)
-            } else {
-                UserDefaults.standard.removeObject(forKey: pendingKey)
-            }
+            lock.lock(); defer { lock.unlock() }
+            if newValue.isEmpty { UserDefaults.standard.removeObject(forKey: pendingsKey) }
+            else if let d = try? JSONEncoder().encode(newValue) { UserDefaults.standard.set(d, forKey: pendingsKey) }
         }
+    }
+
+    /// The newest upload on its way (what 1.13.0 called pending)
+    static var pending: Pending? { pendings.last }
+    /// 1.14.0: the upload of this app on its way, if any
+    static func pending(for bundleID: String) -> Pending? {
+        bundleID.isEmpty ? nil : pendings.last(where: { $0.bundleID == bundleID })
+    }
+    static func pending(request: String) -> Pending? { pendings.first(where: { $0.request == request }) }
+    static func savePending(_ job: Pending) {
+        var list = pendings
+        if let i = list.firstIndex(where: { $0.request == job.request }) { list[i] = job } else { list.append(job) }
+        pendings = list
+        changed()
+    }
+    static func removePending(_ request: String) {
+        pendings = pendings.filter { $0.request != request }
+        changed()
+    }
+
+    /* 1.14.0: progress shared by every window (request → last text), uploads that ended here, who follows which */
+    nonisolated(unsafe) static var live: [String: String] = [:]
+    struct Finished { let request: String; let name: String; let text: String; let ok: Bool; let date: Date }
+    nonisolated(unsafe) static var finished: [Finished] = []
+    nonisolated(unsafe) private static var followers: Set<String> = []
+    static let changedNotification = Notification.Name("ForkXcodeUploadsChanged")
+
+    static func changed() {
+        DispatchQueue.main.async { NotificationCenter.default.post(name: changedNotification, object: nil) }
+    }
+    static func note(_ request: String, _ text: String) {
+        DispatchQueue.main.async {
+            live[request] = text
+            NotificationCenter.default.post(name: changedNotification, object: nil)
+        }
+    }
+    static func ended(_ job: Pending, _ text: String, ok: Bool) {
+        DispatchQueue.main.async {
+            live[job.request] = nil
+            finished.removeAll { $0.request == job.request }
+            finished.insert(Finished(request: job.request, name: "\(job.name) \(job.version) (\(job.build))", text: text, ok: ok, date: Date()), at: 0)
+            if finished.count > 6 { finished.removeLast(finished.count - 6) }
+            NotificationCenter.default.post(name: changedNotification, object: nil)
+        }
+    }
+    static func isFollowed(_ request: String) -> Bool { lock.lock(); defer { lock.unlock() }; return followers.contains(request) }
+    private static func follow(_ request: String, _ on: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        if on { followers.insert(request) } else { followers.remove(request) }
     }
 
     /// Sends the app (and the extensions its Export embeds) to Xcode on the Mac and waits for its answer
@@ -981,7 +1043,7 @@ enum ForkXcodeOnMac {
                           name: app.projectConfig.displayName ?? appFolder, appFolder: appFolder,
                           bundleID: app.projectConfig.bundleid ?? "", version: version, build: build,
                           mode: mode.rawValue, started: Date(), notes: notes)
-        pending = job
+        savePending(job)
         remember(job)
         return try await wait(for: job, progress: progress)
     }
@@ -1021,7 +1083,7 @@ enum ForkXcodeOnMac {
             let parts = title.replacingOccurrences(of: "App Store (Xcode) ", with: "").components(separatedBy: " · ")
             let request = parts.first?.trimmingCharacters(in: .whitespaces) ?? ""
             let fromTitle = parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespaces) : ""
-            let app = names[request] ?? (!fromTitle.isEmpty ? fromTitle : (pending?.request == request ? (pending?.name ?? "") : ""))
+            let app = names[request] ?? (!fromTitle.isEmpty ? fromTitle : (pending(request: request)?.name ?? ""))
             let status = run["status"] as? String ?? ""
             let conclusion = run["conclusion"] as? String ?? ""
             var steps: [[String: Any]] = []
@@ -1071,8 +1133,12 @@ enum ForkXcodeOnMac {
         let deadline = job.started.addingTimeInterval(75 * 60)
         let started = job.started
         var lastStatus: String? = job.lastStatus
-        progress(lastStatus ?? "Waiting for a Mac… your Mac if it is on, GitHub's otherwise.")
+        /* 1.14.0: every window sees this upload's progress */
+        let report: (String) -> Void = { text in note(request, text); progress(text) }
+        report(lastStatus ?? "Waiting for a Mac… your Mac if it is on, GitHub's otherwise.")
         cancelled.remove(request)
+        follow(request, true)
+        defer { follow(request, false) }
         var first = true
         /* 1.8.1: always looks at least once, so an answer that came while Nyxian was closed is read even after 75 min */
         while first || Date() < deadline {
@@ -1082,6 +1148,10 @@ enum ForkXcodeOnMac {
                     if cancelled.contains(request) { break }
                     try await Task.sleep(nanoseconds: 1_000_000_000)
                 }
+            }
+            /* 1.14.0: another window already read this upload's answer */
+            if !first, pending(request: request) == nil, let f = finished.first(where: { $0.request == request }) {
+                throw ForkASCError.message(f.text)
             }
             first = false
             if cancelled.contains(request) {
@@ -1097,17 +1167,17 @@ enum ForkXcodeOnMac {
                 let (sd, sst) = try await github("https://api.github.com/repos/\(privateRepository)/releases/assets/\(statusID)", accept: "application/octet-stream")
                 if sst == 200, let status = json(sd) as? [String: Any] {
                     let text = describe(status, minutes: minutes)
-                    progress(text)
+                    report(text)
                     lastStatus = text
-                    if var p = pending, p.request == request { p.lastStatus = text; pending = p }
+                    if var p = pending(request: request) { p.lastStatus = text; savePending(p) }
                 } else if let lastStatus {
-                    progress(lastStatus)
+                    report(lastStatus)
                 }
             } else if let lastStatus {
                 /* 1.7.0: the Mac is replacing the status file: keep what was shown */
-                progress(lastStatus)
+                report(lastStatus)
             } else {
-                progress("Waiting for a Mac (\(minutes) min)… your Mac if it is on, GitHub's otherwise.")
+                report("Waiting for a Mac (\(minutes) min)… your Mac if it is on, GitHub's otherwise.")
             }
             guard let resultAsset = assets.first(where: { ($0["name"] as? String) == "\(request)-result.json" }),
                   let resultID = resultAsset["id"] as? Int else { continue }
@@ -1133,15 +1203,19 @@ enum ForkXcodeOnMac {
             if let statusAsset = assets.first(where: { ($0["name"] as? String) == "\(request)-status.json" }), let statusID = statusAsset["id"] as? Int {
                 _ = try? await github("https://api.github.com/repos/\(privateRepository)/releases/assets/\(statusID)", method: "DELETE")
             }
-            pending = nil
-            return Result(ok: result["ok"] as? Bool ?? false,
+            removePending(request)
+            let ok = result["ok"] as? Bool ?? false
+            let summary = (result["summary"] as? [String] ?? []).joined(separator: " · ")
+            ended(job, ok ? "✅ " + (summary.isEmpty ? "Uploaded by Xcode" : summary) : "❌ " + (summary.isEmpty ? "Xcode stopped (\(result["stage"] as? String ?? ""))" : summary), ok: ok)
+            return Result(ok: ok,
                           stage: result["stage"] as? String ?? "",
                           xcode: result["xcode"] as? String ?? "",
                           issues: notes + (result["issues"] as? [String] ?? []),
                           log: logURL,
                           summary: result["summary"] as? [String] ?? [])
         }
-        pending = nil
+        removePending(request)
+        ended(job, "❌ No answer from the Mac in 75 minutes", ok: false)
         throw ForkASCError.message("No answer from the Mac in 75 minutes: see the App Store (Xcode) workflow on GitHub.")
     }
 
@@ -1181,7 +1255,8 @@ enum ForkXcodeOnMac {
             }
         }
         cancelled.insert(job.request)
-        if pending?.request == job.request { pending = nil }
+        removePending(job.request)
+        ended(job, "⏹ Cancelled", ok: false)
         return said.joined(separator: " ")
     }
 
