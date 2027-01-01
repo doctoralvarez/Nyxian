@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
-# fork doctoralvarez/Nyxian — version 1.5.0
+# fork doctoralvarez/Nyxian — version 1.6.0
 # Changelog:
+#  - 1.6.0 (2027-01-01 14:58 America/Mazatlan): one PrivacyInfo.xcprivacy per bundle. A project with the manifest
+#    both in its folder and in Resources (Échale ojo: "Multiple commands produce .../PrivacyInfo.xcprivacy",
+#    ARCHIVE FAILED) gets them merged into Resources/PrivacyInfo.xcprivacy (APIs and their reasons, collected
+#    data, tracking and its domains, all joined) and the other copies are left out of the project.
 #  - 1.5.0 (2026-12-09 17:33 America/Mazatlan): Broadcast Upload extensions: the
 #    NSExtension template (principal class SampleHandler,
 #    NSExtensionAttributes › RPBroadcastProcessMode = SampleBuffer) under
@@ -148,13 +152,58 @@ def flatten_icon(png, dest):
     os.remove(tmp)
 
 
+def merge_privacy(files):
+    """1.6.0: several PrivacyInfo.xcprivacy joined into one (nothing declared in any of them is lost)"""
+    out = {"NSPrivacyTracking": False, "NSPrivacyTrackingDomains": [], "NSPrivacyCollectedDataTypes": [], "NSPrivacyAccessedAPITypes": []}
+    apis = {}
+    for f in files:
+        try:
+            with open(f, "rb") as h:
+                d = plistlib.load(h)
+        except Exception:
+            continue
+        out["NSPrivacyTracking"] = out["NSPrivacyTracking"] or bool(d.get("NSPrivacyTracking", False))
+        for dom in d.get("NSPrivacyTrackingDomains", []) or []:
+            if dom not in out["NSPrivacyTrackingDomains"]:
+                out["NSPrivacyTrackingDomains"].append(dom)
+        for c in d.get("NSPrivacyCollectedDataTypes", []) or []:
+            if c not in out["NSPrivacyCollectedDataTypes"]:
+                out["NSPrivacyCollectedDataTypes"].append(c)
+        for a in d.get("NSPrivacyAccessedAPITypes", []) or []:
+            t = a.get("NSPrivacyAccessedAPIType")
+            if not t:
+                continue
+            reasons = apis.setdefault(t, [])
+            for r in a.get("NSPrivacyAccessedAPITypeReasons", []) or []:
+                if r not in reasons:
+                    reasons.append(r)
+    out["NSPrivacyAccessedAPITypes"] = [{"NSPrivacyAccessedAPIType": t, "NSPrivacyAccessedAPITypeReasons": r} for t, r in apis.items()]
+    return out
+
+
 def target_sources(folder, rel):
     """the sources of a Nyxian project, and its Resources copied into the bundle like Nyxian does"""
-    sources = [{
-        "path": rel,
-        "excludes": ["Config/**", "Resources/**", ".nyxian/**", "**/.DS_Store", "**/.git/**", "**/*.xcodeproj/**",
-                     "**/Info.plist", "**/*.entitlements", "Info-extra.plist"],
-    }]
+    excludes = ["Config/**", "Resources/**", ".nyxian/**", "**/.DS_Store", "**/.git/**", "**/*.xcodeproj/**",
+                "**/Info.plist", "**/*.entitlements", "Info-extra.plist"]
+    # 1.6.0: every PrivacyInfo.xcprivacy outside Resources goes into Resources/PrivacyInfo.xcprivacy (one per bundle)
+    manifests = []
+    for root, dirs, files in os.walk(folder):
+        dirs[:] = [d for d in dirs if d not in ("Config", ".nyxian", ".git") and not d.endswith(".xcodeproj")]
+        if "PrivacyInfo.xcprivacy" in files:
+            manifests.append(os.path.join(root, "PrivacyInfo.xcprivacy"))
+    outside = [f for f in manifests if os.path.dirname(f) != os.path.join(folder, "Resources")]
+    if outside:
+        res_manifest = os.path.join(folder, "Resources", "PrivacyInfo.xcprivacy")
+        if len(manifests) > 1:
+            merged = merge_privacy(manifests)
+            os.makedirs(os.path.dirname(res_manifest), exist_ok=True)
+            write_plist(res_manifest, merged)
+            print("make_project: %d PrivacyInfo.xcprivacy joined into Resources/PrivacyInfo.xcprivacy" % len(manifests), file=sys.stderr)
+        else:
+            os.makedirs(os.path.dirname(res_manifest), exist_ok=True)
+            shutil.copyfile(outside[0], res_manifest)
+        excludes.append("**/PrivacyInfo.xcprivacy")
+    sources = [{"path": rel, "excludes": excludes}]
     res = os.path.join(folder, "Resources")
     if os.path.isdir(res):
         # 1.2.0: files go to the bundle's root; a folder stays a folder (Resources/Sub/x.json -> Sub/x.json), as Nyxian copies them
