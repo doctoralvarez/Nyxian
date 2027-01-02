@@ -21,8 +21,13 @@
 */
 
 /*
- Fork doctoralvarez/Nyxian — version 1.14.0
+ Fork doctoralvarez/Nyxian — version 1.15.0
  Changelog:
+  - 1.15.0 (2027-01-01 23:55 America/Mazatlan): TestFlight: when Apple answers 409 "Tester(s) cannot
+    be assigned" on an internal group, Nyxian finds out why: if the person is a team user without access
+    to that app (common with a new app when the user is not set to "All apps"), it gives them access to it
+    and tries again; otherwise it says plainly which cause it is (not a team user / invitation not accepted,
+    build still processing). Needs proper testing with a real App Store Connect team.
   - 1.14.0 (2026-12-31 19:30 America/Mazatlan): several uploads at the same time (two apps sent one after the other): every
     upload sent is remembered on its own (ForkXcodeOnMac.pendings, by request; the one of 1.6.0 moves in by itself),
     its progress is shared (live / finished, with a notification) so every App Store Connect window lists each
@@ -1466,8 +1471,54 @@ enum ForkTestFlight {
         }.sorted { $0.email.lowercased() < $1.email.lowercased() }
     }
 
-    /// Puts a person in a group: the tester Apple already has for that e-mail, or a new one
+    /// Puts a person in a group: the tester Apple already has for that e-mail, or a new one.
+    /// 1.15.0: on 409 in an internal group, fixes the usual cause (the user cannot see that app) and retries once.
     static func add(email: String, first: String = "", last: String = "", toGroup group: String) async throws {
+        do {
+            try await addOnce(email: email, first: first, last: last, toGroup: group)
+        } catch {
+            let text = error.localizedDescription
+            guard text.contains("409") || text.localizedCaseInsensitiveContains("cannot be assigned") else { throw error }
+            let info = try? await ForkASCAPI.request("GET", "/v1/betaGroups/\(group)?fields[betaGroups]=isInternalGroup,app")
+            let data = info?["data"] as? [String: Any]
+            let internalGroup = (data?["attributes"] as? [String: Any])?["isInternalGroup"] as? Bool ?? false
+            let appID = ((data?["relationships"] as? [String: Any])?["app"] as? [String: Any]).flatMap { ($0["data"] as? [String: Any])?["id"] as? String }
+            guard internalGroup, let appID else { throw error }
+            let why = await fixAccess(email: email, app: appID)
+            if why.fixed {
+                do { try await addOnce(email: email, first: first, last: last, toGroup: group); return } catch {}
+            }
+            throw ForkASCError.message("\(text)\n\n\(why.text)")
+        }
+    }
+
+    /// 1.15.0: why a team user cannot go in an internal group of this app, fixing app access when possible
+    private static func fixAccess(email: String, app: String) async -> (fixed: Bool, text: String) {
+        let q = email.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? email
+        guard let users = try? await ForkASCAPI.request("GET", "/v1/users?filter[username]=\(q)&fields[users]=username,allAppsVisible,roles&include=visibleApps&fields[apps]=bundleId&limit=5"),
+              let user = (users["data"] as? [[String: Any]])?.first(where: { (($0["attributes"] as? [String: Any])?["username"] as? String)?.caseInsensitiveCompare(email) == .orderedSame }),
+              let userID = user["id"] as? String else {
+            return (false, "\(email) is not a user of your App Store Connect team (or has not accepted the invitation yet). An internal group only takes team users: invite it in App Store Connect > Users and Access, accept the e-mail, and add it again. Or use an external group, which takes any e-mail.")
+        }
+        let attrs = user["attributes"] as? [String: Any] ?? [:]
+        let all = attrs["allAppsVisible"] as? Bool ?? false
+        let visible = (((user["relationships"] as? [String: Any])?["visibleApps"] as? [String: Any])?["data"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }
+        if !all && !visible.contains(app) {
+            do {
+                _ = try await ForkASCAPI.request("POST", "/v1/users/\(userID)/relationships/visibleApps", body: ["data": [["type": "apps", "id": app]]])
+                return (true, "\(email) could not see this app; Nyxian gave it access.")
+            } catch {
+                return (false, "\(email) cannot see this app in your team. In App Store Connect > Users and Access > \(email) > Apps, turn on All Apps (or add this app), then add it again. (Nyxian could not do it: \(error.localizedDescription))")
+            }
+        }
+        if let builds = try? await ForkASCAPI.request("GET", "/v1/builds?filter[app]=\(app)&filter[processingState]=VALID&fields[builds]=version&limit=1"),
+           (builds["data"] as? [[String: Any]] ?? []).isEmpty {
+            return (false, "This app has no processed build yet: Apple only takes testers once a build finishes processing. Try again in a few minutes.")
+        }
+        return (false, "\(email) is a team user and can see this app, yet Apple refuses it. Check in App Store Connect > Users and Access that its role is not limited (Sales, Finance or Customer Support only), and that the same e-mail is not already a tester of an external group of this app.")
+    }
+
+    private static func addOnce(email: String, first: String, last: String, toGroup group: String) async throws {
         let q = email.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? email
         let existing = try await ForkASCAPI.request("GET", "/v1/betaTesters?filter[email]=\(q)&fields[betaTesters]=email&limit=5")
         if let testerID = (existing["data"] as? [[String: Any]])?.first?["id"] as? String {

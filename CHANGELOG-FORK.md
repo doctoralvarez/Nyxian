@@ -13,6 +13,13 @@ Nyxian uses it to check compatibility with emexLabs OTA updates.
 
 
 
+## 2.42.0 — 2027-01-01 23:55 (America/Mazatlan)
+
+- TestFlight: adding a person to an internal group ("Yo") that Apple refuses with 409 "Tester(s) cannot
+  be assigned" no longer stops there. If that team user cannot see the app (a new app and the user is not
+  set to All Apps), Nyxian gives it access to the app and adds it again; otherwise the message says which
+  cause it is (not a team user or invitation not accepted, build still processing, limited role).
+
 ## 2.41.0 — 2026-12-31 19:32 (America/Mazatlan)
 
 - Two uploads to App Store Connect at the same time: Subir a Connect on one app, back to Projects,
